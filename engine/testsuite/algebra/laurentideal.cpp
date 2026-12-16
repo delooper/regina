@@ -153,3 +153,32 @@ TEST(LaurentIdealTest, unitIdeal) {
     EXPECT_TRUE(regina::reduceByIdeal(ideal, elt));
 
 }
+
+TEST(LaurentIdealTest, zeroGenerators) {
+    // Zero generators must be ignored (these used to divide by zero).
+    LaurentIdeal zero { Laurent<Integer>() };
+    Laurent<Integer> t = poly(1, { 1 });
+    EXPECT_FALSE(regina::reduceByIdeal(zero, t));
+    Laurent<Integer> z;
+    EXPECT_TRUE(regina::reduceByIdeal(zero, z));
+
+    LaurentIdeal withZero { Laurent<Integer>(), poly(0, { -1, 1 }) };
+    Laurent<Integer> elt = poly(0, { -1, 0, 1 }); // t^2 - 1
+    EXPECT_TRUE(regina::reduceByIdeal(withZero, elt));
+    EXPECT_FALSE(regina::isSubIdeal(LaurentIdeal { t }, zero));
+
+    LaurentIdeal mixed { Laurent<Integer>(), poly(0, { 2 }), poly(0, { 3 }) };
+    regina::reduceIdeal(mixed);
+    ASSERT_EQ(mixed.size(), 1);
+    EXPECT_EQ(mixed.front(), poly(0, { 1 }));
+}
+
+TEST(LaurentIdealTest, properIdeal) {
+    // (2, t + 1) is a proper ideal of Z[t, t^-1].
+    LaurentIdeal ideal { poly(0, { 2 }), poly(0, { 1, 1 }) };
+    regina::reduceIdeal(ideal);
+    Laurent<Integer> one = poly(0, { 1 });
+    EXPECT_FALSE(regina::reduceByIdeal(ideal, one));
+    Laurent<Integer> elt = poly(0, { 1, 0, 1 }); // t^2 + 1 = (t+1)^2 - 2t
+    EXPECT_TRUE(regina::reduceByIdeal(ideal, elt));
+}

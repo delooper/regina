@@ -38,6 +38,7 @@
 using regina::BilinearForm;
 using regina::Integer;
 using regina::MarkedAbelianGroup;
+using regina::MatrixInt;
 using regina::MultiIndex;
 using regina::SparseGridRing;
 using regina::Vector;
@@ -89,4 +90,81 @@ TEST(BilinearFormTest, copyAndMove) {
     BilinearForm moved(std::move(copy));
     EXPECT_EQ(moved.zFormSignature(), sig);
     EXPECT_TRUE(moved.leftAdjoint().isIsomorphism());
+}
+
+TEST(BilinearFormTest, antiSymmetryTorsionCodomain) {
+    // Z^2 x Z^2 -> Z_3 with e0.e1 = 1, e1.e0 = 2: antisymmetric mod 3.
+    // This used to be reduced modulo the wrong group's invariant factors.
+    MarkedAbelianGroup dom(2, Integer(0)), cod(1, Integer(3));
+    SparseGridRing<Integer> g(3);
+    g.setEntry(MultiIndex<unsigned long>(0, 1, 0), Integer(1));
+    g.setEntry(MultiIndex<unsigned long>(1, 0, 0), Integer(2));
+    BilinearForm f(dom, dom, cod, std::move(g));
+    EXPECT_TRUE(f.isAntiSymmetric());
+    EXPECT_FALSE(f.isSymmetric());
+}
+
+TEST(BilinearFormTest, antiSymmetryTorsionDomain) {
+    // (Z_2 + Z^2) x (Z_2 + Z^2) -> Z with e1.e2 = e2.e1 = 1:
+    // symmetric, and not antisymmetric.
+    MatrixInt M(1, 3), N(3, 1);
+    N(0, 0) = 2;
+    MarkedAbelianGroup dom(M, N), cod(1, Integer(0));
+    SparseGridRing<Integer> g(3);
+    g.setEntry(MultiIndex<unsigned long>(1, 2, 0), Integer(1));
+    g.setEntry(MultiIndex<unsigned long>(2, 1, 0), Integer(1));
+    BilinearForm f(dom, dom, cod, std::move(g));
+    EXPECT_FALSE(f.isAntiSymmetric());
+    EXPECT_TRUE(f.isSymmetric());
+}
+
+TEST(BilinearFormTest, antiSymmetryFree) {
+    // The standard symplectic form on Z^2.
+    MarkedAbelianGroup dom(2, Integer(0)), cod(1, Integer(0));
+    SparseGridRing<Integer> g(3);
+    g.setEntry(MultiIndex<unsigned long>(0, 1, 0), Integer(1));
+    g.setEntry(MultiIndex<unsigned long>(1, 0, 0), Integer(-1));
+    BilinearForm f(dom, dom, cod, std::move(g));
+    EXPECT_TRUE(f.isAntiSymmetric());
+    EXPECT_FALSE(f.isSymmetric());
+    EXPECT_TRUE(f.leftAdjoint().isIsomorphism());
+    EXPECT_FALSE(standardInnerProduct(3).isAntiSymmetric());
+}
+
+TEST(BilinearFormTest, invalidPairing) {
+    MarkedAbelianGroup dom(2, Integer(0)), cod(1, Integer(0));
+    {
+        SparseGridRing<Integer> g(3);
+        g.setEntry(MultiIndex<unsigned long>(2, 0, 0), Integer(1));
+        EXPECT_THROW({ BilinearForm(dom, dom, cod, std::move(g)); },
+            regina::InvalidArgument);
+    }
+    {
+        SparseGridRing<Integer> g(3);
+        g.setEntry(MultiIndex<unsigned long>(0, 0, 1), Integer(1));
+        EXPECT_THROW({ BilinearForm(dom, dom, cod, std::move(g)); },
+            regina::InvalidArgument);
+    }
+}
+
+TEST(BilinearFormTest, composition) {
+    // Precompose the standard inner product on Z^2 with multiplication by
+    // 2 on either side, and postcompose with multiplication by 3.
+    BilinearForm f = standardInnerProduct(2);
+    MarkedAbelianGroup z2(2, Integer(0)), z1(1, Integer(0));
+    MatrixInt two(2, 2);
+    two(0, 0) = 2;
+    two(1, 1) = 2;
+    regina::HomMarkedAbelianGroup times2(z2, z2, two);
+    MatrixInt three(1, 1);
+    three(0, 0) = 3;
+    regina::HomMarkedAbelianGroup times3(z1, z1, three);
+
+    Vector<Integer> a { 1, 2 };
+    Vector<Integer> b { 3, -1 };
+    Integer base = f.evalCC(a, b)[0];
+    EXPECT_EQ(base, 1);
+    EXPECT_EQ(f.lCompose(times2).evalCC(a, b)[0], 2 * base);
+    EXPECT_EQ(f.rCompose(times2).evalCC(a, b)[0], 2 * base);
+    EXPECT_EQ(f.postCompose(times3).evalCC(a, b)[0], 3 * base);
 }

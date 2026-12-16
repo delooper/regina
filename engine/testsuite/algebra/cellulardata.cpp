@@ -35,6 +35,7 @@
 #include "algebra/abeliangroup.h"
 #include "algebra/bilinearform.h"
 #include "algebra/cellulardata.h"
+#include "algebra/cellulardata.simpaut.h"
 #include "algebra/laurentideal.h"
 #include "algebra/markedabeliangroup.h"
 #include "maths/laurent.h"
@@ -47,6 +48,7 @@
 using regina::AbelianGroup;
 using regina::BilinearForm;
 using regina::CellularData;
+using regina::SimplicialAutGrp;
 using regina::Example;
 using regina::Integer;
 using regina::Laurent;
@@ -79,6 +81,11 @@ namespace {
     struct Four {
         const char* name;
         Triangulation<4> tri;
+    };
+
+    struct Bounded3 {
+        const char* name;
+        Triangulation<3> tri;
     };
 
     Laurent<Integer> poly(std::initializer_list<Integer> coeffs) {
@@ -125,6 +132,32 @@ namespace {
             v.push_back({ "jgofiaaaceedfhiiifkxkfnbtxe",
                 Triangulation<3>::rehydrate("jgofiaaaceedfhiiifkxkfnbtxe"),
                 poly({ 1, 0, 0, 1 }) });
+            return v;
+        }();
+        return ans;
+    }
+
+    /**
+     * 3-manifolds with real and/or ideal boundary, plus a closed
+     * non-orientable example, none of which appear in closed3().
+     * These exercise the code paths for ideal and boundary cells.
+     */
+    const std::vector<Bounded3>& bounded3() {
+        static const std::vector<Bounded3> ans = [] {
+            std::vector<Bounded3> v;
+            v.push_back({ "Figure eight (ideal)", Example<3>::figureEight() });
+            v.push_back({ "Trefoil (ideal)", Example<3>::trefoil() });
+            v.push_back({ "Whitehead link (ideal)", Example<3>::whitehead() });
+            v.push_back({ "Gieseking (ideal, non-orientable)",
+                Example<3>::gieseking() });
+            v.push_back({ "Ideal genus two handlebody",
+                Example<3>::idealGenusTwoHandlebody() });
+            v.push_back({ "LST(3,4,7)", Example<3>::lst(3, 4) });
+            v.push_back({ "Genus two handlebody", Example<3>::handlebody(2) });
+            v.push_back({ "Ball", Example<3>::handlebody(0) });
+            v.push_back({ "Solid Klein bottle",
+                Example<3>::solidKleinBottle() });
+            v.push_back({ "RP2 x S1", Example<3>::rp2xs1() });
             return v;
         }();
         return ans;
@@ -227,6 +260,14 @@ TEST(CellularDataTest, h1Comparisons) {
         EXPECT_EQ(h1(c, CellularData::DUAL_coord), expect);
         EXPECT_EQ(h1(c, CellularData::MIX_coord), expect);
     }
+    for (const auto& m : bounded3()) {
+        SCOPED_TRACE_CSTRING(m.name);
+        CellularData c(m.tri);
+        AbelianGroup expect = m.tri.homology<1>();
+        EXPECT_EQ(h1(c, CellularData::STD_coord), expect);
+        EXPECT_EQ(h1(c, CellularData::DUAL_coord), expect);
+        EXPECT_EQ(h1(c, CellularData::MIX_coord), expect);
+    }
     for (const auto& m : fours()) {
         SCOPED_TRACE_CSTRING(m.name);
         CellularData c(m.tri);
@@ -241,6 +282,10 @@ TEST(CellularDataTest, h1Comparisons) {
 template <typename Check>
 static void verifyAll(Check check) {
     for (const auto& m : closed3()) {
+        SCOPED_TRACE_CSTRING(m.name);
+        EXPECT_TRUE(check(CellularData(m.tri)));
+    }
+    for (const auto& m : bounded3()) {
         SCOPED_TRACE_CSTRING(m.name);
         EXPECT_TRUE(check(CellularData(m.tri)));
     }
@@ -264,13 +309,19 @@ TEST(CellularDataTest, chainMaps) {
 
 TEST(CellularDataTest, coordinateIsomorphisms) {
     verifyAll([](const CellularData& c) {
-        return c.coordinateIsomorphismsVerified();
+        return c.coordinateIsomorphismsVerified() &&
+            c.coordinateIsomorphismsVerified(CellularData::coVariant, 2) &&
+            c.coordinateIsomorphismsVerified(CellularData::contraVariant, 0) &&
+            c.coordinateIsomorphismsVerified(CellularData::contraVariant, 2);
     });
 }
 
 TEST(CellularDataTest, homologyLES) {
     verifyAll([](const CellularData& c) {
-        return c.homologyLESVerified();
+        return c.homologyLESVerified() &&
+            c.homologyLESVerified(CellularData::coVariant, 2) &&
+            c.homologyLESVerified(CellularData::contraVariant, 0) &&
+            c.homologyLESVerified(CellularData::contraVariant, 2);
     });
 }
 
@@ -314,8 +365,14 @@ TEST(CellularDataTest, noncyclicTorsionLinkingForm) {
 
 TEST(CellularDataTest, lensSpaceLinkingForm) {
     // The torsion linking form of L(p,q) evaluates on a generator of
-    // H_1 to +/- r^2 q/p (mod 1) for some r coprime to p.
-    for (unsigned long p = 2; p <= 13; ++p)
+    // H_1 to +/- r^2 q/p (mod 1) for some r coprime to p.  The sign
+    // depends on orientation, which we do not control here.
+    //
+    // For primes p = 1 (mod 4), -1 is a square mod p, and so the
+    // Legendre symbol of the value must equal the Legendre symbol of q.
+    // This is the part of the test that genuinely distinguishes forms:
+    // for other p, every unit is of the form +/- r^2 q.
+    for (unsigned long p = 2; p <= 17; ++p)
         for (unsigned long q = 1; q < p; ++q) {
             if (std::gcd(p, q) != 1)
                 continue;
@@ -333,10 +390,17 @@ TEST(CellularDataTest, lensSpaceLinkingForm) {
             Vector<Integer> gen(1, Integer(1));
             Vector<Integer> eval = form->evalCC(gen, gen);
             ASSERT_EQ(eval.size(), 1);
-            Integer a = eval[0];
+            Integer a = eval[0] % Integer(p);
+            if (a < 0)
+                a += Integer(p);
+
+            // The form must be non-degenerate: a is a unit mod p.
+            EXPECT_EQ(a.gcd(Integer(p)), 1);
 
             bool found = false;
             for (unsigned long r = 1; r < p; ++r) {
+                if (std::gcd(r, p) != 1)
+                    continue;
                 Integer val(q * r * r);
                 if ((val - a) % Integer(p) == 0 ||
                         (val + a) % Integer(p) == 0) {
@@ -345,6 +409,10 @@ TEST(CellularDataTest, lensSpaceLinkingForm) {
                 }
             }
             EXPECT_TRUE(found);
+
+            if (p == 5 || p == 13 || p == 17)
+                EXPECT_EQ(a.legendre(Integer(p)),
+                    Integer(q).legendre(Integer(p)));
         }
 }
 
@@ -384,10 +452,27 @@ TEST(CellularDataTest, alexanderTwoKnot) {
     EXPECT_TRUE(((*cm1) * (*cm2)).isZero());
 
     LaurentIdeal ideal = c.alexanderIdeal();
-    ASSERT_FALSE(ideal.empty());
+    ASSERT_EQ(ideal.size(), 1);
     const Laurent<Integer>& p = ideal.front();
     EXPECT_EQ(evalAtOne(p), 1);
-    EXPECT_EQ(p, poly({ -1, 0, 1, 1 }));
+    // The Alexander polynomial is only defined up to units and up to
+    // t <-> 1/t (the choice of generator for H_1), so accept either
+    // t^3 + t^2 - 1 or its conjugate -t^3 + t + 1.
+    EXPECT_TRUE(p == poly({ -1, 0, 1, 1 }) || p == poly({ 1, 1, 0, -1 }));
+}
+
+TEST(CellularDataTest, alexanderTwoKnotRelabelled) {
+    // The Alexander ideal should not depend on the labelling.
+    Triangulation<4> t = fours()[2].tri;
+    for (int i = 0; i < 4; ++i) {
+        SCOPED_TRACE_NUMERIC(i);
+        Triangulation<4> u(t);
+        u.randomiseLabelling(i % 2 == 0);
+        LaurentIdeal ideal = CellularData(u).alexanderIdeal();
+        ASSERT_EQ(ideal.size(), 1);
+        const Laurent<Integer>& p = ideal.front();
+        EXPECT_TRUE(p == poly({ -1, 0, 1, 1 }) || p == poly({ 1, 1, 0, -1 }));
+    }
 }
 
 TEST(CellularDataTest, alexanderWrongRank) {
@@ -397,4 +482,63 @@ TEST(CellularDataTest, alexanderWrongRank) {
         CellularData::ChainComplexLocator(1, CellularData::DUAL_coord)),
         nullptr);
     EXPECT_THROW({ c.alexanderIdeal(); }, regina::FailedPrecondition);
+}
+
+TEST(CellularDataTest, invalidPresentationRequests) {
+    // These requests used to loop forever.
+    CellularData c(Example<3>::lens(5, 1));
+    EXPECT_NE(c.groupPresentation(CellularData::GroupPresLocator(
+        CellularData::whole_manifold, 0)), nullptr);
+    EXPECT_EQ(c.groupPresentation(CellularData::GroupPresLocator(
+        CellularData::whole_manifold, 1)), nullptr);
+    EXPECT_EQ(c.groupPresentation(CellularData::GroupPresLocator(
+        CellularData::standard_boundary, 0)), nullptr);
+    EXPECT_EQ(c.homGroupPresentation(CellularData::HomGroupPresLocator(
+        CellularData::whole_manifold, 0)), nullptr);
+
+    // The figure eight knot complement has one ideal boundary component.
+    CellularData k(Example<3>::figureEight());
+    EXPECT_NE(k.groupPresentation(CellularData::GroupPresLocator(
+        CellularData::ideal_boundary, 0)), nullptr);
+    EXPECT_NE(k.homGroupPresentation(CellularData::HomGroupPresLocator(
+        CellularData::ideal_boundary, 0)), nullptr);
+    EXPECT_EQ(k.homGroupPresentation(CellularData::HomGroupPresLocator(
+        CellularData::ideal_boundary, 1)), nullptr);
+}
+
+TEST(CellularDataTest, unimplementedIntersectionForms) {
+    // Pairings with the fundamental class are not implemented, and must
+    // return null instead of a (wrong) zero form.
+    CellularData c(Example<3>::lens(5, 1));
+    CellularData::FormLocator loc(CellularData::intersectionForm,
+        CellularData::GroupLocator(3, CellularData::coVariant,
+            CellularData::DUAL_coord, 0),
+        CellularData::GroupLocator(1, CellularData::coVariant,
+            CellularData::STD_REL_BDRY_coord, 0));
+    EXPECT_EQ(c.bilinearForm(loc), nullptr);
+
+    // But an implemented pairing should still be there.
+    CellularData::FormLocator ok(CellularData::intersectionForm,
+        CellularData::GroupLocator(2, CellularData::coVariant,
+            CellularData::DUAL_coord, 0),
+        CellularData::GroupLocator(1, CellularData::coVariant,
+            CellularData::STD_REL_BDRY_coord, 0));
+    EXPECT_NE(c.bilinearForm(ok), nullptr);
+}
+
+TEST(CellularDataTest, simplicialAutomorphisms) {
+    // Mainly a memory-safety test for homologyAction(), which used to
+    // delete memory that it did not own.
+    Triangulation<3> t = Example<3>::lens(5, 1);
+    SimplicialAutGrp aut(t);
+    unsigned long order = aut.groupOrder();
+    EXPECT_GE(order, 1);
+    auto maps = aut.homologyAction(CellularData::GroupLocator(1,
+        CellularData::coVariant, CellularData::STD_coord, 0));
+    EXPECT_EQ(maps.size(), order);
+    for (auto* m : maps) {
+        ASSERT_NE(m, nullptr);
+        EXPECT_TRUE(m->isIsomorphism());
+        delete m;
+    }
 }
