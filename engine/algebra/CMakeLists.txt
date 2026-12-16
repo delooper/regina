@@ -3,11 +3,23 @@
 # Files to compile
 SET ( FILES
   abeliangroup.cpp
+  bilinearform.cpp
+  cellulardata.cpp
+  cellulardata.init.cc.cpp
+  cellulardata.init.hom.cpp
+  cellulardata.init.indexing.cpp
+  cellulardata.init.pi1.cpp
+  cellulardata.locators.cpp
+  cellulardata.lookups.cpp
+  cellulardata.output.cpp
+  cellulardata.simpaut.cpp
+  cellulardata.tests.cpp
   covers.cpp
   grouppresentation.cpp
   intersectionform.cpp
   homgrouppresentation.cpp
   markedabeliangroup.cpp
+  laurentideal.cpp
   )
 
 # Prepend folder name
@@ -19,9 +31,13 @@ SET(SOURCES ${SOURCES} PARENT_SCOPE)
 if (${REGINA_INSTALL_DEV})
   INSTALL(FILES
     abeliangroup.h
+    bilinearform.h
+    cellulardata.h
+    cellulardata.simpaut.h
     grouppresentation.h
     intersectionform.h
     homgrouppresentation.h
     markedabeliangroup.h
+    laurentideal.h
     DESTINATION "${PKGINCLUDEDIR}/algebra" COMPONENT Development)
 endif (${REGINA_INSTALL_DEV})

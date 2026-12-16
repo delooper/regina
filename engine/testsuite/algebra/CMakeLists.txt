@@ -1,8 +1,11 @@
 # Files to compile
 SET ( FILES
   abeliangroup.cpp
+  bilinearform.cpp
+  cellulardata.cpp
   covers.cpp
   grouppresentation.cpp
+  laurentideal.cpp
   markedabeliangroup.cpp
   )
 
