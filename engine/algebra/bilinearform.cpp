@@ -468,7 +468,7 @@ void readTeaLeavesTLF(
         for (j=0; j<ppVec[i].second.size(); j++)
             if ( (ppVec[i].second[j] % 2) != 0 )
                 (*torsionLinkingFormIsSplit)=false;
-    if (torsionLinkingFormIsSplit) {
+    if (*torsionLinkingFormIsSplit) {
         for (i=0; i<ptVec.size(); i++)
             for (j=0; j<ptVec[i].second.size(); j++) {
                 if ( ( (Integer(ppVec[i+starti].second[j])*
@@ -603,6 +603,17 @@ BilinearForm::BilinearForm(MarkedAbelianGroup ldomain,
         reduced_(3), unreduced_(std::move(pairing)),
         ldomain_(std::move(ldomain)), rdomain_(std::move(rdomain)),
         codomain_(std::move(codomain)) {
+    if (unreduced_.dim() != 3)
+        throw InvalidArgument("BilinearForm: the pairing must be "
+            "a 3-dimensional grid");
+    for (const auto& entry : unreduced_.grid()) {
+        const auto& index = entry.first;
+        if (index.dim() != 3 || index[0] >= ldomain_.ccRank() ||
+                index[1] >= rdomain_.ccRank() ||
+                index[2] >= codomain_.ccRank())
+            throw InvalidArgument("BilinearForm: the pairing contains "
+                "an index that is out of range");
+    }
     // Build the reduced pairing: the value at (i, j, k) is the kth SNF
     // coordinate of the pairing evaluated at the ith and jth SNF generators.
     for (size_t i = 0; i < ldomain_.snfRank(); ++i) {
@@ -805,8 +816,10 @@ for (J = reduced_.grid().begin();
   x[0]=J->first.entry(1); x[1]=J->first.entry(0); x[2]=J->first.entry(2);
   const Integer* t( reduced_.entry(x));
   if (!t) return false;
-  if ( x[2] < ldomain_.countInvariantFactors() ) 
-   { if ( ((J->second) + (*t)) % ldomain_.invariantFactor(x[2]) != 
+  // x[2] indexes the codomain, so reduce modulo the codomain's
+  // invariant factors.
+  if ( x[2] < codomain_.countInvariantFactors() ) 
+   { if ( ((J->second) + (*t)) % codomain_.invariantFactor(x[2]) != 
      Integer::zero ) return false; }
   else if ( (J->second) + (*t) != Integer::zero ) return false;
   }

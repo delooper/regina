@@ -109,6 +109,11 @@ class BilinearForm : public Output<BilinearForm> {
          * \param rdomain the right domain.
          * \param codomain the codomain.
          * \param pairing the pairing in chain complex coordinates.
+         *
+         * \exception InvalidArgument The grid \a pairing is not
+         * 3-dimensional, or some entry has an index that is out of range
+         * for the chain complex ranks of \a ldomain, \a rdomain or
+         * \a codomain.
          */
         BilinearForm(MarkedAbelianGroup ldomain, MarkedAbelianGroup rdomain,
             MarkedAbelianGroup codomain, SparseGridRing<Integer> pairing);
