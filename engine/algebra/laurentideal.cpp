@@ -150,7 +150,7 @@ namespace {
      * The Pauer-Unterkircher algorithm.  This can be extremely slow for
      * large ideals; reduceIdeal() tries to mitigate this.
      */
-    void pauerUnterkircher(LaurentIdeal& ideal, bool laurent) {
+    void pauerUnterkircher(LaurentIdeal& ideal) {
         if (ideal.size() < 2)
             return;
 
@@ -184,11 +184,11 @@ namespace {
             if (changed) {
                 sortStep(ideal);
                 elementaryReductions(ideal);
-            }
-            if (! laurent) {
-                if (changed)
-                    continue;
-                return;
+                // The generator list has changed; rebuild gens before
+                // looking at trailing terms.
+                gens.assign(ideal.begin(), ideal.end());
+                if (ideal.size() < 2)
+                    return;
             }
 
             // Combinations that kill the trailing (leftmost) coefficients.
@@ -323,8 +323,7 @@ std::tuple<Integer, std::vector<Integer>, std::vector<Integer>>
     return { x(0, 0), std::move(coeffs), std::move(kernel) };
 }
 
-bool reduceByIdeal(const LaurentIdeal& ideal, Laurent<Integer>& elt,
-        bool laurent) {
+bool reduceByIdeal(const LaurentIdeal& ideal, Laurent<Integer>& elt) {
     if (elt.isZero())
         return true;
     if (ideal.empty())
@@ -337,7 +336,7 @@ bool reduceByIdeal(const LaurentIdeal& ideal, Laurent<Integer>& elt,
         // Only generators no wider than elt are useful.
         std::vector<const Laurent<Integer>*> useful;
         for (const auto& g : ideal)
-            if (width(g) <= width(elt))
+            if ((! g.isZero()) && width(g) <= width(elt))
                 useful.push_back(&g);
         if (useful.empty())
             break;
@@ -359,7 +358,7 @@ bool reduceByIdeal(const LaurentIdeal& ideal, Laurent<Integer>& elt,
         }
 
         // Otherwise try to kill the trailing (leftmost) term.
-        if (laurent && ! changed && ! elt.isZero()) {
+        if (! changed && ! elt.isZero()) {
             for (size_t i = 0; i < lead.size(); ++i)
                 lead[i] = (*useful[i])[useful[i]->minExp()];
             auto [g2, coeffs2, kernel2] = gcdWithCoefficients(lead);
@@ -379,12 +378,10 @@ bool reduceByIdeal(const LaurentIdeal& ideal, Laurent<Integer>& elt,
     return elt.isZero();
 }
 
-void reduceIdeal(LaurentIdeal& ideal, bool laurent) {
+void reduceIdeal(LaurentIdeal& ideal) {
     if (ideal.size() < 2)
         return;
 
-    // TODO: The normalisations in sortStep() assume we are working in
-    // Z[t, t^-1], even if laurent is false.
     sortStep(ideal);
     elementaryReductions(ideal);
     if (ideal.size() < 2)
@@ -399,7 +396,7 @@ void reduceIdeal(LaurentIdeal& ideal, bool laurent) {
 
     while (true) {
         for (auto b1 = blocks.begin(); b1 != blocks.end(); ++b1) {
-            pauerUnterkircher(*b1, laurent);
+            pauerUnterkircher(*b1);
             for (auto b2 = blocks.begin(); b2 != blocks.end(); ) {
                 if (b2 == b1) {
                     ++b2;
