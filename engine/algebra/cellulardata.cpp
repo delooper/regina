@@ -432,6 +432,17 @@ const BilinearForm* CellularData::bilinearForm(
 					coVariant, MIX_coord, f_desc.ldomain.cof ) ) );
    SparseGridRing< Integer > intM(3); 
    
+   // Only the following (ldomain.dim, rdomain.dim) pairs are implemented.
+   // For anything else (e.g., pairings involving the fundamental class)
+   // we return null instead of silently returning a zero form.
+   {
+    unsigned long ld = f_desc.ldomain.dim, rd = f_desc.rdomain.dim;
+    bool implemented = (aDim == 3) ?
+      ( (ld == 2 && rd == 2) || (ld == 2 && rd == 1) || (ld == 1 && rd == 2) ) :
+      ( (ld == 2 && rd == 2) || (ld == 1 && rd == 3) || (ld == 3 && rd == 1) ||
+        (ld == 2 && rd == 3) || (ld == 3 && rd == 2) || (ld == 3 && rd == 3) );
+    if (! implemented) return nullptr;
+   }
    if (aDim == 3) // aDim==3  
     {
       // (dual)H_2 x (std_rel)H_2 --> (mix)H_1
@@ -678,7 +689,9 @@ const BilinearForm* CellularData::bilinearForm(
    HomMarkedAbelianGroup f( 
      (*sc_sb) * ((sc_mc->inverseHom()) * (*dc_mc)) );
    FormLocator prim(f_desc); prim.rdomain.hcs = STD_REL_BDRY_coord;
-   bfptr = new BilinearForm( bilinearForm(prim)->rCompose(f) );
+   const BilinearForm* primForm = bilinearForm(prim);
+   if (! primForm) return nullptr;
+   bfptr = new BilinearForm( primForm->rCompose(f) );
    auto* mbfptr = 
     &bilinearForms;
    mbfptr->emplace(f_desc, bfptr);
@@ -704,7 +717,9 @@ const BilinearForm* CellularData::bilinearForm(
    const HomMarkedAbelianGroup* dc_mc(homGroup( HomLocator( dc, mc ) ) );
    HomMarkedAbelianGroup f( (dc_mc->inverseHom()) * (*sc_mc) );
    FormLocator prim(f_desc); prim.ldomain.hcs = DUAL_coord;
-   bfptr = new BilinearForm( bilinearForm(prim)->lCompose(f) );
+   const BilinearForm* primForm = bilinearForm(prim);
+   if (! primForm) return nullptr;
+   bfptr = new BilinearForm( primForm->lCompose(f) );
    auto* mbfptr = 
     &bilinearForms;
    mbfptr->emplace(f_desc, bfptr);
@@ -761,8 +776,8 @@ const BilinearForm* CellularData::bilinearForm(
 	   Integer sum(Integer::zero);
        for (unsigned long k=0; k<dual_1vec.size(); k++)
         {
+         // dual 1-cells are indexed by the interior triangles rIx[2].
          const Face<3,2>* fac( tri3->triangle( rIx[2][k] ) ); 
-         // shouldn't this be k? previously i
          const Simplex<3>* tet( fac->embedding(0).tetrahedron() );
          Perm<4> facinc( fac->embedding(0).vertices() );
          sum += std_rel_bdry_2vec[k]*dual_1vec[k]*
@@ -794,7 +809,8 @@ const BilinearForm* CellularData::bilinearForm(
 	   Integer sum(Integer::zero);
            for (unsigned long k=0; k<dual_1vec.size(); k++)
             {
-             const Face<4,2>* fac( tri4->triangle( rIx[2][i] ) ); 
+             // dual 2-cells are indexed by the interior triangles rIx[2].
+             const Face<4,2>* fac( tri4->triangle( rIx[2][k] ) ); 
              const Simplex<4>* pen( 
                 fac->embedding(0).pentachoron() );
              Perm<5> facinc( fac->embedding(0).vertices() );
@@ -826,7 +842,8 @@ const BilinearForm* CellularData::bilinearForm(
 	   Integer sum(Integer::zero);
        for (unsigned long k=0; k<dual_1vec.size(); k++)
         {
-         const Face<4,3>* tet( tri4->tetrahedron( rIx[1][i] ) ); 
+         // dual 1-cells are indexed by the interior tetrahedra rIx[3].
+         const Face<4,3>* tet( tri4->tetrahedron( rIx[3][k] ) ); 
          const Simplex<4>* pen( tet->embedding(1).pentachoron() );
          Perm<5> tetinc( tet->embedding(1).vertices() );
          sum += std_rel_bdry_2vec[k]*dual_1vec[k]*
@@ -972,46 +989,50 @@ const BilinearForm* CellularData::bilinearForm(
 const GroupPresentation* CellularData::groupPresentation( 
         const GroupPresLocator &g_desc ) const
 {
- reloop_loop:
-
  // various bail triggers
+ if ( (g_desc.sub_man==whole_manifold) && 
+      (g_desc.component_index != 0) ) return nullptr;
  if ( (g_desc.sub_man==ideal_boundary) &&    
       (g_desc.component_index >= numIdealBdryComps) ) return nullptr;
  if ( (g_desc.sub_man==standard_boundary) && 
       (g_desc.component_index >= numStdBdryComps) )   return nullptr;
 
- std::map< GroupPresLocator, std::unique_ptr< GroupPresentation > >::const_iterator p;
- p = groupPresentations.find(g_desc);
+ auto p = groupPresentations.find(g_desc);
  if (p != groupPresentations.end()) return p->second.get();
- else 
-  { 
-   buildFundGrpPres(); // ensure it's computed, and look it up.
-   goto reloop_loop;
-  }
- // return nullptr if an invalid request
+
+ // Compute all presentations (if we have not done so already), and try
+ // once more.  If the presentation still does not exist then the request
+ // was invalid.
+ if (groupPresentations.empty()) {
+   buildFundGrpPres();
+   p = groupPresentations.find(g_desc);
+   if (p != groupPresentations.end()) return p->second.get();
+ }
  return nullptr;
 }
 
 const HomGroupPresentation* CellularData::homGroupPresentation( 
       const HomGroupPresLocator &h_desc ) const
 {
- reloop_loop:
- std::map< HomGroupPresLocator, std::unique_ptr< HomGroupPresentation > >::const_iterator p;
-
- // various bail triggers
+ // various bail triggers: only inclusions of boundary components are
+ // available.
+ if (h_desc.inclusion_sub_man==whole_manifold) return nullptr;
  if ( (h_desc.inclusion_sub_man==ideal_boundary) &&    
       (h_desc.subman_component_index >= numIdealBdryComps) ) return nullptr;
  if ( (h_desc.inclusion_sub_man==standard_boundary) && 
       (h_desc.subman_component_index >= numStdBdryComps) )   return nullptr;
 
- p = homGroupPresentations.find(h_desc);
+ auto p = homGroupPresentations.find(h_desc);
  if (p != homGroupPresentations.end()) return p->second.get();
- else 
-  { 
-   buildFundGrpPres(); // ensure it's computed, and look it up.
-   goto reloop_loop;
-  }
- // return nullptr if an invalid request
+
+ // Compute all presentations (if we have not done so already), and try
+ // once more.  If the homomorphism still does not exist then the request
+ // was invalid.
+ if (groupPresentations.empty()) {
+   buildFundGrpPres();
+   p = homGroupPresentations.find(h_desc);
+   if (p != homGroupPresentations.end()) return p->second.get();
+ }
  return nullptr;
 }
 

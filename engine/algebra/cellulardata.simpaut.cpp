@@ -30,6 +30,7 @@
 #include "algebra/cellulardata.h"
 #include "algebra/cellulardata.simpaut.h"
 #include <algorithm>
+#include <memory>
 #include <iterator>
 
 namespace regina {
@@ -82,9 +83,9 @@ std::vector< int > SimplicialAutGrp::orientationAction() const
 std::vector<MatrixInt*> SimplicialAutGrp::homologyH1action() const
 {
  std::vector<MatrixInt*> retval;
- CellularData* cDat;
- if (tri3) cDat = new CellularData(*tri3);
-      else cDat = new CellularData(*tri4);
+ std::unique_ptr<CellularData> cDat( tri3 ?
+   std::make_unique<CellularData>(*tri3) :
+   std::make_unique<CellularData>(*tri4) );
  const MarkedAbelianGroup* H1P( cDat->markedGroup( CellularData::GroupLocator( 
     1, CellularData::coVariant, CellularData::STD_coord, 0) ) );
 
@@ -180,18 +181,17 @@ std::vector<MatrixInt*> SimplicialAutGrp::homologyH1action() const
         // basic checks isChainMap, isCycleMap, isIso
         #ifdef DEBUG
         if (!hom.isCycleMap()) { 
-            std::cout<<"ERROR! isCycleMap."<<std::endl; exit(1); }
+            std::cout<<"ERROR! isCycleMap."<<std::endl; throw ImpossibleScenario("SimplicialAutGrp: internal consistency check failed"); }
         if (!hom.isChainMap()) {
-            std::cout<<"ERROR! isChainMap."<<std::endl; exit(1); }
+            std::cout<<"ERROR! isChainMap."<<std::endl; throw ImpossibleScenario("SimplicialAutGrp: internal consistency check failed"); }
         if (!hom.isIso())      { 
-            std::cout<<"ERROR! isIso."<<std::endl; exit(1); }
+            std::cout<<"ERROR! isIso."<<std::endl; throw ImpossibleScenario("SimplicialAutGrp: internal consistency check failed"); }
         #endif 
         // put matrix associated to hom into retval.
         retval[i] = new MatrixInt( hom.reducedMatrix() );
      }    
   }
 
- delete cDat;
  return retval;
 }
 
@@ -206,9 +206,9 @@ std::vector<HomMarkedAbelianGroup*> SimplicialAutGrp::homologyAction(
     // only STD_coord implemented
  if (gloc.dim > (tri3 ? 3 : 4)) return retval;
 
- CellularData* cDat;
- if (tri3) cDat = new CellularData(*tri3);
-      else cDat = new CellularData(*tri4);
+ std::unique_ptr<CellularData> cDat( tri3 ?
+   std::make_unique<CellularData>(*tri3) :
+   std::make_unique<CellularData>(*tri4) );
  const MarkedAbelianGroup* HP( cDat->markedGroup( gloc ) );
  if (!HP) return retval;
  retval.resize( fullMap.size() );
@@ -472,13 +472,13 @@ std::vector<HomMarkedAbelianGroup*> SimplicialAutGrp::homologyAction(
    retval[A] = new HomMarkedAbelianGroup( *HP, *HP, mat );
    if (!retval[A]->isCycleMap()) { 
      std::cout<<"NSimplicialAutGrp::homologyAction() ERROR! isCycleMap()."<<
-     std::endl; exit(1); }
+     std::endl; throw ImpossibleScenario("SimplicialAutGrp: internal consistency check failed"); }
    if (!retval[A]->isIsomorphism())      { 
      std::cout<<"NSimplicialAutGrp::homologyAction() ERROR! isIso()."<<
-     std::endl; exit(1); }
+     std::endl; throw ImpossibleScenario("SimplicialAutGrp: internal consistency check failed"); }
   }
 
- delete HP;
+ // HP is owned by cDat, which cleans it up.
  return retval;
 }
 
@@ -502,15 +502,15 @@ std::set< linearFacet > linearFacet::bdryFacets(const Triangulation<3> *tri3,
 {
  std::set< linearFacet > retval;
  if ((!tri3) && (!tri4)) 
-    { std::cout<<"linearFacet::bdryFacets ERROR 1."<<std::endl; exit(1); }
+    { std::cout<<"linearFacet::bdryFacets ERROR 1."<<std::endl; throw ImpossibleScenario("SimplicialAutGrp: internal consistency check failed"); }
  // step 1: copy of this object with single vertex deleted for all vertices. 
  if ( (dim==0) || (sdim==0) ) return std::set< linearFacet >();
  // basic sanity checks
  if ( (tri3 && (dim>3)) || (tri4 && (dim>4)) || (tri3 && (sdim>3)) ||
       (tri4 && (sdim>4)) || (dim > sdim) ) return std::set< linearFacet >();
- CellularData *cDat;
- if (tri3) cDat = new CellularData(*tri3); 
- else      cDat = new CellularData(*tri4);
+ std::unique_ptr<CellularData> cDat( tri3 ?
+   std::make_unique<CellularData>(*tri3) :
+   std::make_unique<CellularData>(*tri4) );
  // counts of cells in dimension sdim. 
  unsigned long stdCount( cDat->stdCellCount( sdim ) );
  unsigned long idCount( cDat->idCellCount( sdim ) );
@@ -523,7 +523,7 @@ std::set< linearFacet > linearFacet::bdryFacets(const Triangulation<3> *tri3,
     std::set< unsigned long > VuU( Bi.verticesUnUsed() ); // vertices out of "
     #ifdef DEBUG
     if (sindx >= stdCount) 
-        { std::cout<<"linearFacet::bdryFacets ERROR 2."<<std::endl; exit(1); }
+        { std::cout<<"linearFacet::bdryFacets ERROR 2."<<std::endl; throw ImpossibleScenario("SimplicialAutGrp: internal consistency check failed"); }
     #endif
     // which boundary facet does this live in?  
     // sindx is its STD_coord, so there's non-ideal, ideal and 
@@ -532,7 +532,7 @@ std::set< linearFacet > linearFacet::bdryFacets(const Triangulation<3> *tri3,
       if (tri3) { // the end is the remaining single element of VU
        #ifdef DEBUG
        if (VU.size() != 1) 
-        { std::cout<<"linearFacet::bdryFacets ERROR 3."<<std::endl; exit(1); }
+        { std::cout<<"linearFacet::bdryFacets ERROR 3."<<std::endl; throw ImpossibleScenario("SimplicialAutGrp: internal consistency check failed"); }
        #endif
         const Face<3,1>* edg( tri3->edge( cDat->nicIndex( sdim, sindx ) ) );
         unsigned long I( *VU.begin() );
@@ -543,7 +543,7 @@ std::set< linearFacet > linearFacet::bdryFacets(const Triangulation<3> *tri3,
        { // tri4
         #ifdef DEBUG
         if (VU.size() != 1) 
-         { std::cout<<"linearFacet::bdryFacets ERROR 4."<<std::endl; exit(1); }
+         { std::cout<<"linearFacet::bdryFacets ERROR 4."<<std::endl; throw ImpossibleScenario("SimplicialAutGrp: internal consistency check failed"); }
         #endif
         const Face<4,1>* edg( tri4->edge( cDat->nicIndex( sdim, sindx ) ) );
         unsigned long I( *VU.begin() );
@@ -697,7 +697,7 @@ std::set< linearFacet > linearFacet::bdryFacets(const Triangulation<3> *tri3,
              if (VU.size() != 3) 
               { 
                std::cout<<"linearFacets::bdryFacets ERROR ?"<<std::endl; 
-               exit(1); 
+               throw ImpossibleScenario("SimplicialAutGrp: internal consistency check failed"); 
               }
              #endif
              linearFacet temp( 0, 2, cDat->nicIxLookup( 
@@ -787,7 +787,7 @@ std::set< linearFacet > linearFacet::bdryFacets(const Triangulation<3> *tri3,
              #ifdef DEBUG
              if (VU.size() != 3) 
               { std::cout<<"linearFacets::bdryFacets ERROR 5"<<std::endl; 
-                exit(1); }
+                throw ImpossibleScenario("SimplicialAutGrp: internal consistency check failed"); }
              #endif
              linearFacet temp( 0, 2, cDat->nicIxLookup( 
                                      tet->triangle( *VuU.begin() ) ) );
@@ -838,7 +838,7 @@ std::set< linearFacet > linearFacet::bdryFacets(const Triangulation<3> *tri3,
             #ifdef DEBUG
             if (VuU.size()!=1) 
              { std::cout<<"linearFacets::bdryFacets ERROR 6."<<std::endl; 
-               exit(1); }
+               throw ImpossibleScenario("SimplicialAutGrp: internal consistency check failed"); }
             #endif
             Perm<5> tEmb( pen->tetrahedronMapping( *VuU.begin() ) );
             linearFacet temp( 2, 3, cDat->nicIxLookup( 
@@ -956,7 +956,7 @@ std::set< linearFacet > linearFacet::bdryFacets(const Triangulation<3> *tri3,
           #ifdef DEBUG
           if (vCentres.size() != 2) 
            { std::cout<<"linearFacets::bdryFacets ERROR 7."<<std::endl; 
-             exit(1); }
+             throw ImpossibleScenario("SimplicialAutGrp: internal consistency check failed"); }
           #endif
           unsigned long max(0);
           for (std::set< centroid >::const_iterator j=vCentres.begin(); 
@@ -1012,7 +1012,6 @@ std::set< linearFacet > linearFacet::bdryFacets(const Triangulation<3> *tri3,
     }
    }
 
- delete cDat;
  return retval;
 }
 
@@ -1119,11 +1118,8 @@ bool linearFacet::isValid() const
 bool linearFacet::isIdeal(const Triangulation<3> *tri3, 
                           const Triangulation<4>* tri4) const
 {
- CellularData* cDat;
  bool retval(false);
  if (dim == 0) return false;
- if (tri3) cDat = new CellularData(*tri3);
-      else cDat = new CellularData(*tri4);
  switch (sdim) {
   case 1: 
    for (std::set< centroid >::const_iterator i=vCentres.begin(); 
@@ -1157,7 +1153,6 @@ bool linearFacet::isIdeal(const Triangulation<3> *tri3,
     retval=true;
    break;
  } // end switch sdim statement
- delete cDat;
  return retval; // default
 }
 
@@ -1183,9 +1178,9 @@ bool linearFacet::isIdeal(const Triangulation<3> *tri3,
  */
 std::vector< std::set< linearFacet >* > SimplicialAutGrp::fixedPoints() const
 {
- CellularData* cDat;
- if (tri3) cDat = new CellularData(*tri3);
-      else cDat = new CellularData(*tri4);
+ std::unique_ptr<CellularData> cDat( tri3 ?
+   std::make_unique<CellularData>(*tri3) :
+   std::make_unique<CellularData>(*tri4) );
  std::vector< std::set< linearFacet >* > retval( fullMap.size() );
  // let's start with the homologyAction routine to determine which facets are 
  // preserved, and then identify the fixed-point set. 
@@ -1216,7 +1211,7 @@ std::vector< std::set< linearFacet >* > SimplicialAutGrp::fixedPoints() const
          else if (M==0) { 
           std::cout<<"NSimplicialAutGrp::fixedpts() Error, missed 0-cell "<<
                      domFac<<std::endl; 
-          exit(1); 
+          throw ImpossibleScenario("SimplicialAutGrp: internal consistency check failed"); 
          }
          #endif
         break;
@@ -1254,7 +1249,7 @@ std::vector< std::set< linearFacet >* > SimplicialAutGrp::fixedPoints() const
           else if (M==0) { 
            std::cout<<"NSimplicialAutGrp::fixedpts() ERROR, missed 1-cell "<<
                       domFac<<std::endl; 
-           exit(1); 
+           throw ImpossibleScenario("SimplicialAutGrp: internal consistency check failed"); 
           }
           #endif
        } break;
@@ -1310,7 +1305,7 @@ std::vector< std::set< linearFacet >* > SimplicialAutGrp::fixedPoints() const
           else if (M==0) { 
            std::cout<<"NSimplicialAutGrp::fixedpts() ERROR, missed 2-cell "<<
                       domFac<<std::endl; 
-           exit(1); 
+           throw ImpossibleScenario("SimplicialAutGrp: internal consistency check failed"); 
           }
           #endif
        } break;
@@ -1414,7 +1409,7 @@ std::vector< std::set< linearFacet >* > SimplicialAutGrp::fixedPoints() const
            std::cout<<cDat->nicIndex( 0, Q )<<" ";
           std::cout<<"\n mPerm5 == "<<mPerm5<<"\n";
           std::cout<<std::endl;
-          exit(1);// M is the map index. 
+          throw ImpossibleScenario("SimplicialAutGrp: internal consistency check failed");// M is the map index. 
          }
         #endif
         break;
@@ -1452,7 +1447,7 @@ std::vector< std::set< linearFacet >* > SimplicialAutGrp::fixedPoints() const
          else if (M==0) 
           { 
            std::cout<<"\nNSimplicialAutGrp::fixedpts() Error, missed 1-cell "<<
-                      domFac<<std::endl; exit(1); 
+                      domFac<<std::endl; throw ImpossibleScenario("SimplicialAutGrp: internal consistency check failed"); 
           }
          #endif
        } break;
@@ -1511,7 +1506,7 @@ std::vector< std::set< linearFacet >* > SimplicialAutGrp::fixedPoints() const
           { 
            std::cout<<"NSimplicialAutGrp::fixedpts() Error, missed 2-cell "<<
                       domFac<<std::endl; 
-           exit(1); 
+           throw ImpossibleScenario("SimplicialAutGrp: internal consistency check failed"); 
           }
          #endif
        } break;
@@ -1590,7 +1585,7 @@ std::vector< std::set< linearFacet >* > SimplicialAutGrp::fixedPoints() const
              default: { 
               std::cout<<"NSimplicialAutGrp::fixedpts() Error, unknown case 3."
                        <<std::endl; 
-              exit(1); 
+              throw ImpossibleScenario("SimplicialAutGrp: internal consistency check failed"); 
               } 
              break;
              #endif
@@ -1601,7 +1596,7 @@ std::vector< std::set< linearFacet >* > SimplicialAutGrp::fixedPoints() const
           { 
            std::cout<<"NSimplicialAutGrp::fixedpts() Error, missed 3-cell "<<
                       domFac<<std::endl; 
-           exit(1); 
+           throw ImpossibleScenario("SimplicialAutGrp: internal consistency check failed"); 
           }
          #endif
        } break;
@@ -1706,7 +1701,7 @@ std::vector< std::set< linearFacet >* > SimplicialAutGrp::fixedPoints() const
            { 
             std::cout<<"\nNSimplicialAutGrp::fixedpts() Error missed 4-cell."<<
                        std::endl; 
-            exit(1); 
+            throw ImpossibleScenario("SimplicialAutGrp: internal consistency check failed"); 
            }
          #endif
        } break;
@@ -1799,7 +1794,7 @@ GroupPresentation SimplicialAutGrp::groupPresentation() const
     #ifdef DEBUG
     if ( CI == fullMap.end() ) 
       { std::cout<<"NSimplicialGroup::groupPresentation()"<<
-                   " ERROR product not found. "<<std::endl; exit(1); }
+                   " ERROR product not found. "<<std::endl; throw ImpossibleScenario("SimplicialAutGrp: internal consistency check failed"); }
     #endif
     relij.addTermLast( CI - fullMap.begin(), -1 ); 
     retval.addRelation( relij ); 
