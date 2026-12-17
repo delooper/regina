@@ -1817,10 +1817,11 @@ bool isoStruct::operator<(const isoStruct &rhs) const
  return false;
 }    
 
-// TODO: fix return type and get it to do something useful.
-void CellularData::simplicialAutomorphismGroup() const
+std::unique_ptr<SimplicialAutGrp> 
+    CellularData::simplicialAutomorphismGroup() const
  {
-  
+  if (tri3) return std::make_unique<SimplicialAutGrp>( *tri3 );
+  return std::make_unique<SimplicialAutGrp>( *tri4 );
  }
 
 } // namespace regina

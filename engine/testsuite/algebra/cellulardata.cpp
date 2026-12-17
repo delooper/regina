@@ -47,6 +47,7 @@
 #include "triangulation/dim4.h"
 #include "triangulation/example3.h"
 #include "triangulation/example4.h"
+#include "link/examplelink.h"
 #include "utilities/exception.h"
 
 #include "testhelper.h"
@@ -60,6 +61,7 @@ using regina::Integer;
 using regina::Laurent;
 using regina::LaurentIdeal;
 using regina::Matrix;
+using regina::MatrixInt;
 using regina::Triangulation;
 using regina::Vector;
 
@@ -367,6 +369,8 @@ TEST(CellularDataTest, noncyclicTorsionLinkingForm) {
         "Manifold is a rational homology sphere.");
     EXPECT_EQ(c2.stringInfo(CellularData::TORFORM_embinfo),
         "The torsion linking form is of hyperbolic type.");
+    EXPECT_TRUE(c1.boolInfo(CellularData::TORFORM_hyp));
+    EXPECT_TRUE(c2.boolInfo(CellularData::TORFORM_hyp));
 }
 
 TEST(CellularDataTest, lensSpaceLinkingForm) {
@@ -1366,5 +1370,268 @@ TEST(CellularDataTest, coverKnownGroups) {
         EXPECT_THROW(c.coverHomology(bad), InvalidArgument);
         bad.pop_back();
         EXPECT_THROW(c.coverHomology(bad), InvalidArgument);
+    }
+}
+
+TEST(CellularDataTest, alexanderElementaryIdeals) {
+    using regina::isSubIdeal;
+    // E_0 is in E_1 is in E_2 ..., ending with the unit ideal.
+    for (const auto& k : knots()) {
+        SCOPED_TRACE_CSTRING(k.name);
+        CellularData c(k.tri);
+        LaurentIdeal one{ poly({ 1 }) };
+        std::vector<LaurentIdeal> e;
+        for (unsigned long i = 0; i < 12; ++i) {
+            e.push_back(c.alexanderIdeal(i));
+            if (isSubIdeal(one, e.back()))
+                break;
+        }
+        ASSERT_LT(e.size(), 12);
+        for (size_t i = 0; i + 1 < e.size(); ++i)
+            EXPECT_TRUE(isSubIdeal(e[i], e[i + 1]));
+    }
+    // The granny knot: the Alexander module is (Z[t^+-1]/(D))^2 with
+    // D = t^2 - t + 1, so E_0 = (D^2), E_1 = (D) and E_2 = (1).
+    {
+        regina::Link granny = regina::ExampleLink::trefoilLeft();
+        granny.composeWith(regina::ExampleLink::trefoilLeft());
+        CellularData c(granny.complement());
+        Laurent<Integer> d = poly({ 1, -1, 1 });
+        LaurentIdeal d1{ d }, d2{ d * d }, one{ poly({ 1 }) };
+        LaurentIdeal e0 = c.alexanderIdeal(0), e1 = c.alexanderIdeal(1),
+            e2 = c.alexanderIdeal(2);
+        EXPECT_TRUE(isSubIdeal(e0, d2));
+        EXPECT_TRUE(isSubIdeal(d2, e0));
+        EXPECT_TRUE(isSubIdeal(e1, d1));
+        EXPECT_TRUE(isSubIdeal(d1, e1));
+        EXPECT_TRUE(isSubIdeal(one, e2));
+    }
+}
+
+TEST(CellularDataTest, boolInfo) {
+    using CD = CellularData;
+    auto tlf = [](const CD& c) {
+        return c.bilinearForm(CD::FormLocator(CD::torsionlinkingForm,
+            CD::GroupLocator(1, CD::coVariant, CD::DUAL_coord, 0),
+            CD::GroupLocator(1, CD::coVariant, CD::DUAL_coord, 0)));
+    };
+    std::vector<std::pair<const char*, Triangulation<3>>> list;
+    list.emplace_back("L(5,2)", Example<3>::lens(5, 2));
+    list.emplace_back("L(8,3)", Example<3>::lens(8, 3));
+    list.emplace_back("L(4,1)", Example<3>::lens(4, 1));
+    list.emplace_back("RP3 # RP3", Example<3>::rp3rp3());
+    list.emplace_back("Poincare", Example<3>::poincare());
+    list.emplace_back("Weeks", Example<3>::weeks());
+    list.emplace_back("T3", Example<3>::threeTorus());
+    for (const auto& [name, tri] : list) {
+        SCOPED_TRACE_CSTRING(name);
+        CD c(tri);
+        const auto* f = tlf(c);
+        ASSERT_NE(f, nullptr);
+        // The obstruction flag is the negation of kkTwoTor().
+        EXPECT_EQ(c.boolInfo(CD::TORFORM_KKtwoTor), ! f->kkTwoTor());
+        EXPECT_EQ(c.boolInfo(CD::TORFORM_hyp), f->kkIsHyperbolic());
+        EXPECT_EQ(c.boolInfo(CD::TORFORM_split), f->kkIsSplit());
+        // ... and agrees with the embeddability string.
+        std::string emb = c.stringInfo(CD::TORFORM_embinfo);
+        if (c.boolInfo(CD::TORFORM_KKtwoTor))
+            EXPECT_NE(emb.find("once-punctured"), std::string::npos);
+    }
+    // A cyclic group of order 5 carries no hyperbolic form.
+    EXPECT_FALSE(CD(Example<3>::lens(5, 2)).boolInfo(CD::TORFORM_hyp));
+    // Not a closed orientable 3-manifold: every answer is false.
+    for (const auto& c : { CD(Example<3>::rp2xs1()),
+            CD(Example<4>::cp2()) }) {
+        EXPECT_FALSE(c.boolInfo(CD::TORFORM_KKtwoTor));
+        EXPECT_FALSE(c.boolInfo(CD::TORFORM_hyp));
+        EXPECT_FALSE(c.boolInfo(CD::TORFORM_split));
+    }
+}
+
+namespace {
+    template <int n>
+    void verifyHurewicz(const char* name, const Triangulation<n>& tri) {
+        SCOPED_TRACE_CSTRING(name);
+        CellularData c(tri);
+        const auto& pres = c.coverPresentation();
+        const auto* h1 = c.markedGroup(CellularData::GroupLocator(1,
+            CellularData::coVariant, CellularData::DUAL_coord, 0));
+        ASSERT_NE(h1, nullptr);
+        MatrixInt hur = c.hurewicz_map_H1();
+        ASSERT_EQ(hur.rows(), h1->snfRank());
+        ASSERT_EQ(hur.columns(), pres.countGenerators());
+        size_t tors = h1->countInvariantFactors();
+        auto reduce = [&](std::vector<Integer> v) {
+            for (size_t j = 0; j < tors; ++j) {
+                v[j] %= h1->invariantFactor(j);
+                if (v[j] < 0)
+                    v[j] += h1->invariantFactor(j);
+            }
+            return v;
+        };
+        // Relators go to zero.
+        for (const auto& rel : pres.relations()) {
+            std::vector<Integer> v(hur.rows());
+            for (const auto& t : rel.terms())
+                for (size_t j = 0; j < hur.rows(); ++j)
+                    v[j] += hur(j, t.generator) * t.exponent;
+            EXPECT_EQ(reduce(v), std::vector<Integer>(hur.rows()));
+        }
+        // The image is all of H_1: the columns together with the torsion
+        // relations span Z^snfRank.
+        MatrixInt span(hur.rows(), hur.columns() + tors);
+        for (size_t j = 0; j < hur.rows(); ++j)
+            for (size_t i = 0; i < hur.columns(); ++i)
+                span(j, i) = hur(j, i);
+        for (size_t j = 0; j < tors; ++j)
+            span(j, hur.columns() + j) = h1->invariantFactor(j);
+        EXPECT_EQ(AbelianGroup(MatrixInt(0, hur.rows()), span),
+            AbelianGroup());
+
+        // w_1 on pi_1 gives the orientation double cover.
+        std::vector<bool> w1 = c.PI1_stiefel_whitney1();
+        ASSERT_EQ(w1.size(), pres.countGenerators());
+        bool any = std::find(w1.begin(), w1.end(), true) != w1.end();
+        EXPECT_EQ(any, ! tri.isOrientable());
+        if (any) {
+            Rep rep;
+            for (bool b : w1)
+                rep.push_back(b ? std::vector<unsigned long>{ 1, 0 } :
+                    std::vector<unsigned long>{ 0, 1 });
+            Triangulation<n> cover = coverOf(tri, c, rep, 2);
+            EXPECT_TRUE(cover.isConnected());
+            EXPECT_TRUE(cover.isOrientable());
+        }
+    }
+}
+
+TEST(CellularDataTest, hurewiczAndW1) {
+    for (const auto& m : closed3())
+        verifyHurewicz<3>(m.name, m.tri);
+    for (const auto& m : bounded3())
+        verifyHurewicz<3>(m.name, m.tri);
+    for (const auto& m : fours())
+        verifyHurewicz<4>(m.name, m.tri);
+}
+
+namespace {
+    /**
+     * The torsion linking form tH_i x tH_j -> Q/Z (i + j = n - 1) of a
+     * closed orientable manifold, as a matrix of numerators over p, where
+     * every invariant factor of both torsion subgroups is the prime p.
+     */
+    regina::MatrixInt linkingMatrix(const CellularData& c, unsigned long i,
+            unsigned long j, unsigned long p) {
+        using CD = CellularData;
+        const BilinearForm* f = c.bilinearForm(CD::FormLocator(
+            CD::torsionlinkingForm,
+            CD::GroupLocator(i, CD::coVariant, CD::DUAL_coord, 0),
+            CD::GroupLocator(j, CD::coVariant, CD::DUAL_coord, 0)));
+        if (! f)
+            return regina::MatrixInt(0, 0);
+        size_t ti = f->ldomain().countInvariantFactors();
+        size_t tj = f->rdomain().countInvariantFactors();
+        // The range is Z_N, standing for (1/N)Z / Z.
+        Integer N = f->codomain().invariantFactor(0);
+        regina::MatrixInt m(ti, tj);
+        for (const auto& [x, v] : f->reducedMap())
+            if (x[0] < ti && x[1] < tj && x[2] == 0) {
+                Integer a = v * Integer(p);
+                EXPECT_TRUE((a % N).isZero());
+                a /= N;
+                a %= Integer(p);
+                if (a < 0)
+                    a += Integer(p);
+                m(x[0], x[1]) = a;
+            }
+        return m;
+    }
+}
+
+TEST(CellularDataTest, fourDimensionalLinkingForm) {
+    struct Case {
+        const char* name;
+        Triangulation<4> tri;
+        unsigned long p;
+        unsigned long q; // for L(p,q) x S1, or 0
+    };
+    std::vector<Case> cases;
+    cases.push_back({ "L(3,1) x S1", Example<4>::s1Bundle(
+        Example<3>::lens(3, 1)), 3, 1 });
+    cases.push_back({ "L(5,1) x S1", Example<4>::s1Bundle(
+        Example<3>::lens(5, 1)), 5, 1 });
+    cases.push_back({ "L(5,2) x S1", Example<4>::s1Bundle(
+        Example<3>::lens(5, 2)), 5, 2 });
+    cases.push_back({ "L(7,2) x S1", Example<4>::s1Bundle(
+        Example<3>::lens(7, 2)), 7, 2 });
+    cases.push_back({ "(RP3 # RP3) x S1", Example<4>::s1Bundle(
+        Example<3>::rp3rp3()), 2, 0 });
+    for (auto& k : cases) {
+        SCOPED_TRACE_CSTRING(k.name);
+        k.tri.simplify();
+        ASSERT_TRUE(k.tri.isOrientable());
+        CellularData c(k.tri);
+        regina::MatrixInt a12 = linkingMatrix(c, 1, 2, k.p);
+        regina::MatrixInt a21 = linkingMatrix(c, 2, 1, k.p);
+        ASSERT_GT(a12.rows(), 0);
+        // Non-degenerate.
+        EXPECT_TRUE(invertible(a12, k.p));
+        EXPECT_TRUE(invertible(a21, k.p));
+        // lambda_21(y, x) = +- lambda_12(x, y), with one sign throughout.
+        ASSERT_EQ(a21.rows(), a12.columns());
+        ASSERT_EQ(a21.columns(), a12.rows());
+        bool plus = true, minus = true;
+        for (size_t r = 0; r < a12.rows(); ++r)
+            for (size_t s = 0; s < a12.columns(); ++s) {
+                if (! ((a12(r, s) - a21(s, r)) % Integer(k.p)).isZero())
+                    plus = false;
+                if (! ((a12(r, s) + a21(s, r)) % Integer(k.p)).isZero())
+                    minus = false;
+            }
+        EXPECT_TRUE(plus || minus);
+        // For L(p,q) x S1 the value is +- q r^2 for some unit r, as for
+        // the linking form of L(p,q) itself.
+        if (k.q) {
+            bool found = false;
+            for (unsigned long r = 1; r < k.p; ++r) {
+                Integer v(k.q * r * r);
+                if (((v - a12(0, 0)) % Integer(k.p)).isZero() ||
+                        ((v + a12(0, 0)) % Integer(k.p)).isZero())
+                    found = true;
+            }
+            EXPECT_TRUE(found);
+        }
+    }
+}
+
+TEST(CellularDataTest, simplicialAutomorphismGroup) {
+    // The same group as SimplicialAutGrp, whose order is the number of
+    // combinatorial automorphisms of the triangulation.
+    auto count3 = [](const Triangulation<3>& t) {
+        size_t n = 0;
+        t.findAllIsomorphisms(t, [&](const regina::Isomorphism<3>&) {
+            ++n; return false; });
+        return n;
+    };
+    auto count4 = [](const Triangulation<4>& t) {
+        size_t n = 0;
+        t.findAllIsomorphisms(t, [&](const regina::Isomorphism<4>&) {
+            ++n; return false; });
+        return n;
+    };
+    for (const auto& t : { Example<3>::lens(5, 1), Example<3>::lens(7, 2),
+            Example<3>::threeTorus(), Example<3>::figureEight(),
+            Example<3>::poincare() }) {
+        CellularData c(t);
+        auto aut = c.simplicialAutomorphismGroup();
+        ASSERT_NE(aut, nullptr);
+        EXPECT_EQ(aut->groupOrder(), SimplicialAutGrp(t).groupOrder());
+        EXPECT_EQ(aut->groupOrder(), count3(t));
+    }
+    for (const auto& t : { Example<4>::rp4(), Example<4>::cp2() }) {
+        CellularData c(t);
+        auto aut = c.simplicialAutomorphismGroup();
+        ASSERT_NE(aut, nullptr);
+        EXPECT_EQ(aut->groupOrder(), count4(t));
     }
 }
