@@ -330,6 +330,7 @@ CellularData::CellularData(const Triangulation<4>& input):
   numRelativeCells, numDualRelCells, numMixRelCells, numMixBdryCells, 
   numDualBdryCells, nicIx, icIx, dcIx, bcIx,  rIx, 
   sbiCM, smCM, dmCM, strCM, schCM );
+ fillNewCoordinateSystems();
 }
 
 // constructor for 3-manifold triangulations
@@ -360,6 +361,7 @@ CellularData::CellularData(const Triangulation<3>& input):
 	numRelativeCells, numDualRelCells, numMixRelCells, numMixBdryCells, 
     numDualBdryCells, nicIx, icIx, dcIx, bcIx,  rIx, 
     sbiCM, smCM, dmCM, strCM, schCM );
+ fillNewCoordinateSystems();
 }
 
 

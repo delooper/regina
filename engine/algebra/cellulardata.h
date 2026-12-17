@@ -312,26 +312,35 @@ public:
   */
   STD_REL_BDRY_coord,  // indexed by rIx  
  /**
-  * This is a placeholder so that the tests know where to stop. 
-  */    
-  last_implemented_coord, 
- /**
-  * This is the barycentric subdivision of STD_BDRY_coord. TODO (incomplete)
+  * The subcomplex of MIX_coord lying in the boundary: on the real boundary
+  * this is the barycentric (cubical) subdivision of STD_BDRY_coord, and on
+  * the ideal boundary it consists of the ideal cells, exactly as in
+  * MIX_coord.  Indexed by increasing MIX_coord index.
   */
   MIX_BDRY_coord, 
  /**
-  * This is MIX_coord with the boundary cells thrown away. TODO (incomplete)
+  * This is MIX_coord with the boundary cells (those of MIX_BDRY_coord)
+  * thrown away, i.e., the relative chain complex.  Indexed by increasing
+  * MIX_coord index.
   */
   MIX_REL_BDRY_coord, 
  /**
-  * This is the dual cellular decomposition of the boundary. Dual to 
-  * STD_BDRY_coord. TODO (incomplete)
+  * This is the dual cellular decomposition of the (real) boundary.  Dual
+  * to STD_BDRY_coord, and indexed like it.  Not available for ideal
+  * triangulations (requests return null).
   */
   DUAL_BDRY_coord, 
  /**
-  * This is the cell decomposition which is dual to STD_coord TODO (incomplete)
+  * This is the cell decomposition which is dual to STD_coord: one cell for
+  * every face, interior or boundary, relative to the boundary.  Indexed
+  * like STD_coord.  Not available for ideal triangulations (requests
+  * return null).
   */
-  DUAL_REL_BDRY_coord };
+  DUAL_REL_BDRY_coord,
+ /**
+  * This is a placeholder so that the tests know where to stop. 
+  */    
+  last_implemented_coord };
 
  /**
   * Use this to specify if you want homology (coVariant) or cohomology 
@@ -613,8 +622,6 @@ public:
  /**
   * Use this enum in the FormLocator constructor to further specify 
   * which BilinearForm you're interested in.     
-  *
-  * \todo cupproductForm
   */
  enum form_type { 
  /**
@@ -637,7 +644,17 @@ public:
   */
   evaluationForm, 
  /**
-  * cupproductForm is the cup product pairing TODO (incomplete)
+  * cupproductForm is the cup product H^p x H^q --> H^{p+q}.  Both domains
+  * must be contraVariant MIX_coord or MIX_REL_BDRY_coord groups with the
+  * same coefficients.  The range is the contraVariant group in degree p+q,
+  * in MIX_REL_BDRY_coord if either domain is relative and in MIX_coord
+  * otherwise.  (Relative products are not yet available for ideal
+  * triangulations; those requests return null.)  It is
+  * computed directly on the cochains of the cubical (MIX_coord)
+  * decomposition, without Poincare duality, so it is defined for
+  * non-orientable, bounded and ideal triangulations too.  For ideal
+  * triangulations it is computed on the complement of the cusps and
+  * transported back along the restriction isomorphism.
   */
   cupproductForm };
 
@@ -876,6 +893,9 @@ private:
      *  the boundary maps.
      **/
     std::vector< std::vector<unsigned long> > nicIx, icIx, dcIx, bcIx, rIx;
+    // MIX_coord indices of the cells of MIX_BDRY_coord and
+    // MIX_REL_BDRY_coord, in increasing order.
+    std::vector< std::vector<unsigned long> > mbIx, mrIx;
 
     // generic type for holding chain complex data 
     // this will be a 2x2 grid 1st coordinate the cell index and 
@@ -1168,6 +1188,16 @@ private:
    void fillStandardToMixedHomCM(); // void fillDualToMixedHomCM();  // TODO
 
    /**
+    * Builds the chain complexes MIX_BDRY_coord, MIX_REL_BDRY_coord,
+    * DUAL_BDRY_coord and DUAL_REL_BDRY_coord, and the chain maps
+    * mbiCM, mtrCM, mchCM, smbCM, srmCM, dbiCM, dtrCM, dchCM, dmbCM, drmCM.
+    * See cellulardata.init.bdry.cpp.  Must be called after fillChainMaps().
+    */
+   void fillNewCoordinateSystems();
+   template <int n>
+   void fillNewCoordinateSystems(const Triangulation<n>& tri);
+
+   /**
     * internal routine to build the maximal tree in the dual 1-skeleton,
     * suitable for computing pi1 information about the manifold. Called after
     * buildExtraNormalData() and before buildFundGrpPres()
@@ -1186,6 +1216,18 @@ private:
     * ambient manifold.
     */
    void buildFundGrpPres() const;
+
+   /**
+    * Internal routines that build the cup product
+    * H^p x H^q --> H^{p+q} on the cochains of the MIX_coord (cubical)
+    * decomposition.  See cellulardata.cup.cpp for the method.
+    * Returns null if the locator does not describe a supported cup product.
+    */
+   std::unique_ptr<BilinearForm> buildCupProduct(
+       const FormLocator& f_desc) const;
+   template <int n>
+   std::unique_ptr<BilinearForm> buildCupProduct(
+       const Triangulation<n>& tri, const FormLocator& f_desc) const;
 
 public:
 
@@ -1592,6 +1634,7 @@ inline CellularData::CellularData(const CellularData& g) :
         homGroupPresentations(detail::cloneMap(g.homGroupPresentations)),
         alexanderChainComplexes(detail::cloneMap(g.alexanderChainComplexes)),
         nicIx(g.nicIx), icIx(g.icIx), dcIx(g.dcIx), bcIx(g.bcIx), rIx(g.rIx),
+        mbIx(g.mbIx), mrIx(g.mrIx),
         genCC(detail::cloneMap(g.genCC)), genCM(detail::cloneMap(g.genCM)),
         sbiCM(detail::cloneVector(g.sbiCM)),
         strCM(detail::cloneVector(g.strCM)),

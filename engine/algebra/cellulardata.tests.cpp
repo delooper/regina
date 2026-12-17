@@ -61,7 +61,13 @@ for (homology_coordinate_system i=first_coord; i != last_implemented_coord; ++i)
   {
    const MatrixInt* A = integerChainComplex( ChainComplexLocator( j, i) );
    const MatrixInt* B = integerChainComplex( ChainComplexLocator( j+1, i) );
-   if ( (!A) || (!B) ) return false;
+   if ( (!A) || (!B) ) 
+    { // the dual boundary systems do not exist for ideal triangulations
+     bool ideal = ( tri3 ? tri3->isIdeal() : tri4->isIdeal() );
+     if ( ideal && ( (i == DUAL_BDRY_coord) || (i == DUAL_REL_BDRY_coord) ) )
+       break;
+     return false;
+    }
    Matrix<Integer> prod = (*A)*(*B);
    if (!prod.isZero()) return false;
   }
@@ -124,6 +130,53 @@ for (unsigned long i=1; i<sbiCM.size(); i++)
   Matrix<Integer> prod2 = (*sbiCM[i-1])*(*sbCC[i]);
   if ( (prod1) != (prod2) ) return false; 
  }
+// The chain maps for the newer coordinate systems.  For a map f from 
+// coordinate system X to Y with f[i] : X_i -> Y_{i-lowers}, check that 
+// dY f[i] == sign * f[i-1] dX  (sign is -1 for the connecting maps).
+{
+ struct Spec { homology_coordinate_system from, to;
+   const std::vector< std::unique_ptr< MatrixInt > >* cm; int lowers; };
+ const Spec specs[] = {
+   { MIX_BDRY_coord, MIX_coord, &mbiCM, 0 },
+   { MIX_coord, MIX_REL_BDRY_coord, &mtrCM, 0 },
+   { MIX_REL_BDRY_coord, MIX_BDRY_coord, &mchCM, 1 },
+   { DUAL_BDRY_coord, DUAL_coord, &dbiCM, 0 },
+   { DUAL_coord, DUAL_REL_BDRY_coord, &dtrCM, 0 },
+   { DUAL_REL_BDRY_coord, DUAL_BDRY_coord, &dchCM, 1 },
+   { STD_BDRY_coord, MIX_BDRY_coord, &smbCM, 0 },
+   { DUAL_BDRY_coord, MIX_BDRY_coord, &dmbCM, 0 },
+   { STD_REL_BDRY_coord, MIX_REL_BDRY_coord, &srmCM, 0 },
+   { DUAL_REL_BDRY_coord, MIX_REL_BDRY_coord, &drmCM, 0 } };
+ bool ideal = ( tri3 ? tri3->isIdeal() : tri4->isIdeal() );
+ for (const Spec& s : specs)
+  {
+   bool dualSys = (s.from == DUAL_BDRY_coord) || (s.to == DUAL_BDRY_coord) ||
+     (s.from == DUAL_REL_BDRY_coord) || (s.to == DUAL_REL_BDRY_coord);
+   if (ideal && dualSys) continue;
+   // f[j] maps X_{j+lowers} -> Y_j
+   for (unsigned long j=0; j<s.cm->size(); j++)
+    {
+     if (! (*s.cm)[j]) return false;
+     const MatrixInt& f = *(*s.cm)[j];
+     if ( (f.rows() != cellCount(ChainComplexLocator(j, s.to))) ||
+          (f.columns() != cellCount(ChainComplexLocator(j+s.lowers, s.from))) )
+       return false;
+     if (j == 0) continue;
+     if (! (*s.cm)[j-1]) return false;
+     const MatrixInt& g = *(*s.cm)[j-1];
+     const MatrixInt* dY = integerChainComplex(ChainComplexLocator(j, s.to));
+     const MatrixInt* dX = integerChainComplex(
+       ChainComplexLocator(j+s.lowers, s.from));
+     if ( (!dY) || (!dX) ) return false;
+     MatrixInt lhs = (*dY) * f;
+     MatrixInt rhs = g * (*dX);
+     if (s.lowers) { for (unsigned long a=0; a<rhs.rows(); a++)
+       for (unsigned long b=0; b<rhs.columns(); b++) rhs(a,b) = -rhs(a,b); }
+     if (lhs != rhs) return false;
+    }
+  }
+}
+
 // verify sbCC[i]*schCM[i] == (-1)*schCM[i-1]*srCC[i+1]
 for (unsigned long i=1; i<schCM.size(); i++) 
      if (schCM[i] && schCM[i-1] && srCC[i+1] && sbCC[i])
@@ -157,27 +210,52 @@ for (unsigned long i=0; i<=aDim; i++)
   GroupLocator ran(i, var, (var == coVariant ? MIX_coord : DUAL_coord), coef);
   if (!homGroup( HomLocator(dom, ran) )->isIsomorphism()) return false;
  }
+// boundary and relative versions
+bool ideal = ( tri3 ? tri3->isIdeal() : tri4->isIdeal() );
+const homology_coordinate_system pairs[4][2] = {
+  { STD_BDRY_coord, MIX_BDRY_coord }, { STD_REL_BDRY_coord, MIX_REL_BDRY_coord },
+  { DUAL_BDRY_coord, MIX_BDRY_coord }, { DUAL_REL_BDRY_coord, MIX_REL_BDRY_coord } };
+for (int p=0; p<4; p++)
+ {
+  if (ideal && (p >= 2)) continue;
+  bool bdry = (pairs[p][1] == MIX_BDRY_coord);
+  for (unsigned long i=0; i<=(bdry ? aDim-1 : aDim); i++)
+   {
+    GroupLocator dom(i, var, (var == coVariant ? pairs[p][0] : pairs[p][1]), coef);
+    GroupLocator ran(i, var, (var == coVariant ? pairs[p][1] : pairs[p][0]), coef);
+    const HomMarkedAbelianGroup* h = homGroup( HomLocator(dom, ran) );
+    if ( (!h) || (!h->isIsomorphism()) ) return false;
+   }
+ }
 return true;
 }
 
 bool CellularData::homologyLESVerified(variance_type var, unsigned long coef) const
 {
 unsigned long aDim = ( tri3 ? 3 : 4 );
+// Checks the long exact sequence of the pair (M, \partial M) in the 
+// coordinate systems Bd (boundary), Abs (absolute) and Rel (relative).
+auto check = [&]( homology_coordinate_system Bd, 
+                  homology_coordinate_system Abs, 
+                  homology_coordinate_system Rel ) -> unsigned long {
 unsigned long flag = 0;
 // exactness at H_i M: H_i (\partial M) --> H_i M --> H_i(M,\partial M), 
 //      i == 0, ..., aDim-1
 for (unsigned long i=0; i<aDim; i++) 
 //  H^i (\partial M) <-- H^i M <-- H^i(M,\partial M)
  {
-  GroupLocator middleG( i, var, STD_coord, coef );
+  GroupLocator middleG( i, var, Abs, coef );
   GroupLocator rightG( i, var, (var == coVariant ? 
-        STD_REL_BDRY_coord : STD_BDRY_coord), coef);
+        Rel : Bd), coef);
   GroupLocator leftG( i, var, (var == coVariant ? 
-        STD_BDRY_coord : STD_REL_BDRY_coord), coef);
+        Bd : Rel), coef);
   HomLocator secondMapLoc( middleG, rightG );
   HomLocator firstMapLoc( leftG, middleG );
-  const HomMarkedAbelianGroup secondMap(*homGroup(secondMapLoc));
-  const HomMarkedAbelianGroup firstMap(*homGroup(firstMapLoc));
+  const HomMarkedAbelianGroup* sm = homGroup(secondMapLoc);
+  const HomMarkedAbelianGroup* fm = homGroup(firstMapLoc);
+  if ( (!sm) || (!fm) ) return 11;
+  const HomMarkedAbelianGroup& secondMap(*sm);
+  const HomMarkedAbelianGroup& firstMap(*fm);
   if (!(secondMap*firstMap).isZero()) flag=1;
   if (!(secondMap.kernel() == firstMap.image() ) ) 
     flag = 2; 
@@ -192,15 +270,18 @@ for (unsigned long i=0; i<aDim; i++)
 for (unsigned long i=1; i<=aDim; i++) 
 //  H^i(M,\partial M) <-- H^{i-1} \partial M <-- H^{i-1} M
  {
-  GroupLocator middleG( i-1, var, STD_BDRY_coord, coef );
+  GroupLocator middleG( i-1, var, Bd, coef );
   GroupLocator rightG( (var == coVariant ? i-1 : i), var, 
-    (var == coVariant ? STD_coord : STD_REL_BDRY_coord), coef );
+    (var == coVariant ? Abs : Rel), coef );
   GroupLocator leftG( (var == coVariant ? i : i-1), var, 
-    (var == coVariant ? STD_REL_BDRY_coord : STD_coord), coef );
+    (var == coVariant ? Rel : Abs), coef );
   HomLocator secondMapLoc( middleG, rightG );
   HomLocator firstMapLoc( leftG, middleG );
-  const HomMarkedAbelianGroup secondMap(*homGroup(secondMapLoc));
-  const HomMarkedAbelianGroup firstMap(*homGroup(firstMapLoc));
+  const HomMarkedAbelianGroup* sm = homGroup(secondMapLoc);
+  const HomMarkedAbelianGroup* fm = homGroup(firstMapLoc);
+  if ( (!sm) || (!fm) ) return 11;
+  const HomMarkedAbelianGroup& secondMap(*sm);
+  const HomMarkedAbelianGroup& firstMap(*fm);
   if (!(secondMap*firstMap).isZero()) flag=5;
   if (!(secondMap.kernel() == firstMap.image() ) ) flag=6;
  } 
@@ -210,15 +291,18 @@ for (unsigned long i=1; i<=aDim; i++)
 for (unsigned long i=1; i<=aDim; i++) 
 //  H^i M <-- H^i(M, \partial M) <-- H^{i-1} \partial M
  {
-  GroupLocator middleG( i, var, STD_REL_BDRY_coord, coef );
+  GroupLocator middleG( i, var, Rel, coef );
   GroupLocator rightG( (var == coVariant ? i-1 : i), var, 
-     (var == coVariant ? STD_BDRY_coord : STD_coord), coef );
+     (var == coVariant ? Bd : Abs), coef );
   GroupLocator leftG( (var == coVariant ? i : i-1), var, 
-     (var == coVariant ? STD_coord : STD_BDRY_coord), coef );
+     (var == coVariant ? Abs : Bd), coef );
   HomLocator secondMapLoc( middleG, rightG );
   HomLocator firstMapLoc( leftG, middleG );
-  const HomMarkedAbelianGroup secondMap(*homGroup(secondMapLoc));
-  const HomMarkedAbelianGroup firstMap(*homGroup(firstMapLoc));
+  const HomMarkedAbelianGroup* sm = homGroup(secondMapLoc);
+  const HomMarkedAbelianGroup* fm = homGroup(firstMapLoc);
+  if ( (!sm) || (!fm) ) return 11;
+  const HomMarkedAbelianGroup& secondMap(*sm);
+  const HomMarkedAbelianGroup& firstMap(*fm);
   if (!(secondMap*firstMap).isZero()) flag=7;
   if (!(secondMap.kernel() == firstMap.image() ) ) flag=8;
   if ( (i == aDim) && (var == coVariant) ) if (!firstMap.isMonic()) flag=9; 
@@ -227,7 +311,15 @@ for (unsigned long i=1; i<=aDim; i++)
     // rightmost term, contravariant case
  } 
 
-return (flag==0);
+return flag;
+};
+if (check(STD_BDRY_coord, STD_coord, STD_REL_BDRY_coord) != 0) return false;
+if (check(MIX_BDRY_coord, MIX_coord, MIX_REL_BDRY_coord) != 0) return false;
+bool ideal = ( tri3 ? tri3->isIdeal() : tri4->isIdeal() );
+if (! ideal)
+  if (check(DUAL_BDRY_coord, DUAL_coord, DUAL_REL_BDRY_coord) != 0) 
+    return false;
+return true;
 }
 
 bool CellularData::poincareDualityVerified() const

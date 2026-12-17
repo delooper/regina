@@ -5,6 +5,8 @@ SET ( FILES
   abeliangroup.cpp
   bilinearform.cpp
   cellulardata.cpp
+  cellulardata.cup.cpp
+  cellulardata.init.bdry.cpp
   cellulardata.init.cc.cpp
   cellulardata.init.hom.cpp
   cellulardata.init.indexing.cpp

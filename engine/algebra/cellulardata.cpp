@@ -75,6 +75,11 @@ const AbelianGroup* CellularData::unmarkedGroup(
                              ChainComplexLocator( topDim, g_desc.hcs ) ), 0 );
    ccN = tempMat;
   } 
+ if ( (!ccN) || (!ccM) )
+  { // this coordinate system is not available for this triangulation
+   if (tempMat != nullptr) delete tempMat;
+   return nullptr;
+  }
  // let's construct the group, this will be it, eventually.
  AbelianGroup* mgptr(nullptr);
 
@@ -142,6 +147,11 @@ const MarkedAbelianGroup* CellularData::markedGroup(
                              ChainComplexLocator( topDim, g_desc.hcs ) ), 0 );
    ccN = tempMat;
   } 
+ if ( (!ccN) || (!ccM) )
+  { // this coordinate system is not available for this triangulation
+   if (tempMat != nullptr) delete tempMat;
+   return nullptr;
+  }
  // let's construct the group, this will be it, eventually.
  MarkedAbelianGroup* mgptr(nullptr);
 
@@ -316,6 +326,46 @@ const HomMarkedAbelianGroup* CellularData::homGroup(
    }
  }
 
+ // Maps involving the newer coordinate systems (see 
+ // cellulardata.init.bdry.cpp).  Each is stored as a covariant chain map;
+ // the contravariant version is its transpose.  For the connecting maps
+ // the domain dimension is one more than the range dimension.
+ if ( ( ! CM ) && ( h_desc.domain.var == h_desc.range.var ) )
+  {
+   struct Spec { homology_coordinate_system from, to;
+     const std::vector< std::unique_ptr< MatrixInt > >* cm; bool lowers; };
+   const Spec specs[] = {
+     { MIX_BDRY_coord, MIX_coord, &mbiCM, false },
+     { MIX_coord, MIX_REL_BDRY_coord, &mtrCM, false },
+     { MIX_REL_BDRY_coord, MIX_BDRY_coord, &mchCM, true },
+     { DUAL_BDRY_coord, DUAL_coord, &dbiCM, false },
+     { DUAL_coord, DUAL_REL_BDRY_coord, &dtrCM, false },
+     { DUAL_REL_BDRY_coord, DUAL_BDRY_coord, &dchCM, true },
+     { STD_BDRY_coord, MIX_BDRY_coord, &smbCM, false },
+     { DUAL_BDRY_coord, MIX_BDRY_coord, &dmbCM, false },
+     { STD_REL_BDRY_coord, MIX_REL_BDRY_coord, &srmCM, false },
+     { DUAL_REL_BDRY_coord, MIX_REL_BDRY_coord, &drmCM, false } };
+   bool co = ( h_desc.domain.var == coVariant );
+   const GroupLocator& src = ( co ? h_desc.domain : h_desc.range );
+   const GroupLocator& dst = ( co ? h_desc.range : h_desc.domain );
+   for (const Spec& s : specs)
+    if ( (src.hcs == s.from) && (dst.hcs == s.to) &&
+         (src.dim == dst.dim + (s.lowers ? 1 : 0)) &&
+         (dst.dim < s.cm->size()) && (*s.cm)[dst.dim] )
+     {
+      const MatrixInt& m = *(*s.cm)[dst.dim];
+      if (co) CM = new MatrixInt( m );
+      else 
+       {
+        CM = new MatrixInt( m.columns(), m.rows() );
+        for (unsigned long i=0; i<CM->rows(); i++) 
+         for (unsigned long j=0; j<CM->columns(); j++)
+          (*CM)( i, j ) = m( j, i );
+       }
+      break;
+     }
+  }
+
  HomMarkedAbelianGroup* hmgptr(nullptr);
 
  if ( CM ) // make sure we have the domain and range, then we're happy.
@@ -411,6 +461,16 @@ const BilinearForm* CellularData::bilinearForm(
    mbfptr->emplace(f_desc, bfptr);
    return bfptr; 
   } // end case 1
+
+ // case 1b: the cup product on MIX_coord cochains
+ if ( f_desc.ft == cupproductForm )
+  {
+   std::unique_ptr< BilinearForm > cup( buildCupProduct( f_desc ) );
+   if ( ! cup ) return nullptr;
+   BilinearForm* ans = cup.get();
+   bilinearForms.emplace( f_desc, std::move( cup ) );
+   return ans;
+  }
 
  // case 2: intersection products i+j >= n == aDim
  if ( ( f_desc.ft == intersectionForm ) &&

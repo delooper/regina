@@ -29,6 +29,9 @@
  **************************************************************************/
 
 
+#include <array>
+#include <cstdlib>
+#include <map>
 #include <numeric>
 #include <sstream>
 
@@ -37,11 +40,13 @@
 #include "algebra/cellulardata.h"
 #include "algebra/cellulardata.simpaut.h"
 #include "algebra/laurentideal.h"
+#include "algebra/intersectionform.h"
 #include "algebra/markedabeliangroup.h"
 #include "maths/laurent.h"
 #include "triangulation/dim3.h"
 #include "triangulation/dim4.h"
 #include "triangulation/example3.h"
+#include "triangulation/example4.h"
 
 #include "testhelper.h"
 
@@ -542,3 +547,583 @@ TEST(CellularDataTest, simplicialAutomorphisms) {
         delete m;
     }
 }
+
+// ---------------------------------------------------------------------
+// Cup products
+// ---------------------------------------------------------------------
+
+namespace {
+    using Key3 = std::array<unsigned long, 3>;
+
+    /**
+     * Genuinely closed 3-manifolds.  (Several entries of closed3() are
+     * in fact ideal triangulations of cusped manifolds, which is fine for
+     * the tests that use it but not for Poincare duality checks.)
+     */
+    const std::vector<Bounded3>& trulyClosed3() {
+        static const std::vector<Bounded3> ans = [] {
+            std::vector<Bounded3> v;
+            for (const auto& m : closed3())
+                if (m.tri.isClosed())
+                    v.push_back({ m.name, m.tri });
+            v.push_back({ "T3", Example<3>::threeTorus() });
+            v.push_back({ "L(5,2)", Example<3>::lens(5, 2) });
+            v.push_back({ "Poincare sphere", Example<3>::poincare() });
+            v.push_back({ "S2 x S1", Example<3>::s2xs1() });
+            v.push_back({ "RP3 # RP3", Example<3>::rp3rp3() });
+            v.push_back({ "Weeks", Example<3>::weeks() });
+            v.push_back({ "RP2 x S1", Example<3>::rp2xs1() });
+            return v;
+        }();
+        return ans;
+    }
+
+    const BilinearForm* cup(const CellularData& c, unsigned long p,
+            unsigned long q, unsigned long cof) {
+        return c.bilinearForm(CellularData::FormLocator(
+            CellularData::cupproductForm,
+            CellularData::GroupLocator(p, CellularData::contraVariant,
+                CellularData::MIX_coord, cof),
+            CellularData::GroupLocator(q, CellularData::contraVariant,
+                CellularData::MIX_coord, cof)));
+    }
+
+    const regina::MatrixInt& mixBoundary(const CellularData& c,
+            unsigned long k) {
+        return *c.integerChainComplex(CellularData::ChainComplexLocator(k,
+            CellularData::MIX_coord));
+    }
+
+    /**
+     * Checks the Leibniz rule d(a u b) = da u b + (-1)^p a u db on
+     * basis cochains, using the unreduced (cochain-level) cup products.
+     * Only valid when MIX_coord has no ideal cells.
+     */
+    bool leibniz(const CellularData& c, unsigned long n) {
+        for (unsigned long p = 0; p < n; ++p)
+            for (unsigned long q = 0; p + q + 1 <= n; ++q) {
+                const BilinearForm* f = cup(c, p, q, 0);
+                const BilinearForm* fl = cup(c, p + 1, q, 0);
+                const BilinearForm* fr = cup(c, p, q + 1, 0);
+                if (! (f && fl && fr))
+                    return false;
+                const auto& dk = mixBoundary(c, p + q + 1);
+                const auto& dp = mixBoundary(c, p + 1);
+                const auto& dq = mixBoundary(c, q + 1);
+                std::map<Key3, Integer> diff;
+                for (const auto& [x, v] : f->unreducedMap())
+                    for (size_t col = 0; col < dk.columns(); ++col)
+                        if (! dk.entry(x[2], col).isZero())
+                            diff[{ x[0], x[1], col }] +=
+                                v * dk.entry(x[2], col);
+                for (const auto& [x, v] : fl->unreducedMap())
+                    for (size_t row = 0; row < dp.rows(); ++row)
+                        if (! dp.entry(row, x[0]).isZero())
+                            diff[{ row, x[1], x[2] }] -=
+                                v * dp.entry(row, x[0]);
+                for (const auto& [x, v] : fr->unreducedMap())
+                    for (size_t row = 0; row < dq.rows(); ++row)
+                        if (! dq.entry(row, x[1]).isZero())
+                            diff[{ x[0], row, x[2] }] -= (p % 2 ? -1 : 1) *
+                                v * dq.entry(row, x[1]);
+                for (const auto& [k, v] : diff)
+                    if (! v.isZero())
+                        return false;
+            }
+        return true;
+    }
+
+    /**
+     * Checks (a u b) u c = a u (b u c) on basis cochains.
+     */
+    bool associative(const CellularData& c, unsigned long n) {
+        for (unsigned long p = 1; p < n; ++p)
+            for (unsigned long q = 1; p + q < n; ++q)
+                for (unsigned long r = 1; p + q + r <= n; ++r) {
+                    const BilinearForm* pq = cup(c, p, q, 0);
+                    const BilinearForm* pq_r = cup(c, p + q, r, 0);
+                    const BilinearForm* qr = cup(c, q, r, 0);
+                    const BilinearForm* p_qr = cup(c, p, q + r, 0);
+                    if (! (pq && pq_r && qr && p_qr))
+                        return false;
+                    std::multimap<unsigned long,
+                        std::pair<Key3, Integer>> byFirst, bySecond;
+                    for (const auto& [x, v] : pq_r->unreducedMap())
+                        byFirst.emplace(x[0],
+                            std::make_pair(Key3{ x[0], x[1], x[2] }, v));
+                    for (const auto& [x, v] : p_qr->unreducedMap())
+                        bySecond.emplace(x[1],
+                            std::make_pair(Key3{ x[0], x[1], x[2] }, v));
+                    std::map<std::array<unsigned long, 4>, Integer> diff;
+                    for (const auto& [x, v] : pq->unreducedMap()) {
+                        auto range = byFirst.equal_range(x[2]);
+                        for (auto it = range.first; it != range.second; ++it)
+                            diff[{ x[0], x[1], it->second.first[1],
+                                it->second.first[2] }] +=
+                                v * it->second.second;
+                    }
+                    for (const auto& [x, v] : qr->unreducedMap()) {
+                        auto range = bySecond.equal_range(x[2]);
+                        for (auto it = range.first; it != range.second; ++it)
+                            diff[{ it->second.first[0], x[0], x[1],
+                                it->second.first[2] }] -=
+                                v * it->second.second;
+                    }
+                    for (const auto& [k, v] : diff)
+                        if (! v.isZero())
+                            return false;
+                }
+        return true;
+    }
+
+    /**
+     * Checks graded commutativity a u b = (-1)^{pq} b u a in cohomology,
+     * using the reduced (SNF) forms.
+     */
+    bool gradedCommutative(const CellularData& c, unsigned long n,
+            unsigned long cof) {
+        for (unsigned long p = 0; p <= n; ++p)
+            for (unsigned long q = p; p + q <= n; ++q) {
+                const BilinearForm* f = cup(c, p, q, cof);
+                const BilinearForm* g = cup(c, q, p, cof);
+                if (! (f && g))
+                    return false;
+                const auto& cod = f->codomain();
+                for (size_t i = 0; i < f->ldomain().snfRank(); ++i)
+                    for (size_t j = 0; j < f->rdomain().snfRank(); ++j)
+                        for (size_t k = 0; k < cod.snfRank(); ++k) {
+                            regina::MultiIndex<unsigned long> x(i, j, k);
+                            regina::MultiIndex<unsigned long> y(j, i, k);
+                            auto a = f->reducedMap().find(x);
+                            auto b = g->reducedMap().find(y);
+                            Integer va = (a == f->reducedMap().end() ?
+                                Integer() : a->second);
+                            Integer vb = (b == g->reducedMap().end() ?
+                                Integer() : b->second);
+                            Integer d = va - ((p * q) % 2 ? -vb : vb);
+                            if (k < cod.countInvariantFactors())
+                                d %= cod.invariantFactor(k);
+                            if (! d.isZero())
+                                return false;
+                        }
+            }
+        return true;
+    }
+
+    /**
+     * The matrix of the pairing H^p x H^{n-p} -> H^n, read off from the
+     * reduced form at codomain coordinate 0.  If freeOnly is true, only
+     * the free parts of the domains are used.
+     */
+    regina::MatrixInt pairingMatrix(const BilinearForm& f, bool freeOnly) {
+        size_t l0 = (freeOnly ? f.ldomain().countInvariantFactors() : 0);
+        size_t r0 = (freeOnly ? f.rdomain().countInvariantFactors() : 0);
+        regina::MatrixInt m(f.ldomain().snfRank() - l0,
+            f.rdomain().snfRank() - r0);
+        for (const auto& [x, v] : f.reducedMap())
+            if (x[2] == 0 && x[0] >= l0 && x[1] >= r0)
+                m.entry(x[0] - l0, x[1] - r0) = v;
+        return m;
+    }
+
+    /**
+     * Is the given square matrix invertible over Z (if mod == 0) or
+     * over Z_mod (mod prime)?
+     */
+    bool invertible(regina::MatrixInt m, unsigned long mod) {
+        if (m.rows() != m.columns())
+            return false;
+        m.makeSmith();
+        for (size_t i = 0; i < m.rows(); ++i) {
+            Integer d = m.entry(i, i);
+            if (mod == 0 ? (d != 1 && d != -1) : (d % Integer(mod)).isZero())
+                return false;
+        }
+        return true;
+    }
+
+    /**
+     * For a closed manifold: H^p x H^{n-p} -> H^n is a perfect pairing
+     * with Z_2 coefficients, and (if orientable) perfect on free parts
+     * with integer coefficients.
+     */
+    bool dualityPairing(const CellularData& c, unsigned long n,
+            bool orientable) {
+        for (unsigned long p = 0; p <= n; ++p) {
+            const BilinearForm* f2 = cup(c, p, n - p, 2);
+            if (! f2 || ! invertible(pairingMatrix(*f2, false), 2))
+                return false;
+            if (orientable) {
+                const BilinearForm* f = cup(c, p, n - p, 0);
+                if (! f || ! invertible(pairingMatrix(*f, true), 0))
+                    return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Compares the cup products of an ideal triangulation (computed on the
+     * truncated complex) with those of its truncation (computed directly).
+     */
+    bool idealMatchesTruncated(const Triangulation<3>& ideal) {
+        Triangulation<3> finite(ideal);
+        finite.truncateIdeal();
+        finite.simplify(); // keeps the real boundary, shrinks the complex
+        CellularData ci(ideal), cf(finite);
+        for (unsigned long cof : { 0ul, 2ul })
+            for (unsigned long p = 0; p <= 3; ++p)
+                for (unsigned long q = 0; p + q <= 3; ++q) {
+                    const BilinearForm* a = cup(ci, p, q, cof);
+                    const BilinearForm* b = cup(cf, p, q, cof);
+                    if (! (a && b))
+                        return false;
+                    if (! (a->image() == b->image()))
+                        return false;
+                    if (! a->ldomain().isIsomorphicTo(b->ldomain()) ||
+                            ! a->rdomain().isIsomorphicTo(b->rdomain()) ||
+                            ! a->codomain().isIsomorphicTo(b->codomain()))
+                        return false;
+                }
+        return true;
+    }
+}
+
+TEST(CellularDataTest, cupProductCochainLevel) {
+    // The chain-level identities only hold on the nose when there are no
+    // ideal vertices (otherwise the product is transported from the
+    // truncated complex, which is only defined up to homotopy).
+    for (const auto& m : trulyClosed3()) {
+        SCOPED_TRACE_CSTRING(m.name);
+        CellularData c(m.tri);
+        EXPECT_TRUE(leibniz(c, 3));
+        EXPECT_TRUE(associative(c, 3));
+    }
+    for (const auto& m : bounded3()) {
+        if (m.tri.isIdeal())
+            continue;
+        SCOPED_TRACE_CSTRING(m.name);
+        CellularData c(m.tri);
+        EXPECT_TRUE(leibniz(c, 3));
+        EXPECT_TRUE(associative(c, 3));
+    }
+    for (const auto& m : fours()) {
+        if (m.tri.isIdeal())
+            continue;
+        SCOPED_TRACE_CSTRING(m.name);
+        CellularData c(m.tri);
+        EXPECT_TRUE(leibniz(c, 4));
+        EXPECT_TRUE(associative(c, 4));
+    }
+}
+
+TEST(CellularDataTest, cupProductGradedCommutative) {
+    for (const auto& m : closed3()) {
+        SCOPED_TRACE_CSTRING(m.name);
+        CellularData c(m.tri);
+        EXPECT_TRUE(gradedCommutative(c, 3, 0));
+        EXPECT_TRUE(gradedCommutative(c, 3, 2));
+    }
+    for (const auto& m : bounded3()) {
+        SCOPED_TRACE_CSTRING(m.name);
+        CellularData c(m.tri);
+        EXPECT_TRUE(gradedCommutative(c, 3, 0));
+        EXPECT_TRUE(gradedCommutative(c, 3, 2));
+    }
+    for (const auto& m : fours()) {
+        SCOPED_TRACE_CSTRING(m.name);
+        CellularData c(m.tri);
+        EXPECT_TRUE(gradedCommutative(c, 4, 0));
+    }
+}
+
+TEST(CellularDataTest, cupProductDuality) {
+    for (const auto& m : trulyClosed3()) {
+        SCOPED_TRACE_CSTRING(m.name);
+        EXPECT_TRUE(dualityPairing(CellularData(m.tri), 3,
+            m.tri.isOrientable()));
+    }
+    for (const auto& [name, tri] : {
+            std::make_pair("CP2", Example<4>::cp2()),
+            std::make_pair("S2 x S2", Example<4>::s2xs2()),
+            std::make_pair("RP4", Example<4>::rp4()) }) {
+        SCOPED_TRACE_CSTRING(name);
+        EXPECT_TRUE(dualityPairing(CellularData(tri), 4,
+            tri.isOrientable()));
+    }
+}
+
+TEST(CellularDataTest, cupProductKnownRings) {
+    // T^3: H^1 x H^1 -> H^2 is onto Z^3.
+    {
+        CellularData c(Example<3>::threeTorus());
+        const BilinearForm* f = cup(c, 1, 1, 0);
+        ASSERT_NE(f, nullptr);
+        EXPECT_EQ(f->image().str(), "3 Z");
+        EXPECT_TRUE(f->isAntiSymmetric());
+    }
+    // T^4: H^1 x H^1 -> H^2 is onto Z^6.
+    {
+        CellularData c(Example<4>::fourTorus());
+        const BilinearForm* f = cup(c, 1, 1, 0);
+        ASSERT_NE(f, nullptr);
+        EXPECT_EQ(f->image().str(), "6 Z");
+    }
+    // RP^3 with Z_2 coefficients: x^2 and x^3 are both non-zero.
+    {
+        CellularData c(Example<3>::lens(2, 1));
+        const BilinearForm* f11 = cup(c, 1, 1, 2);
+        const BilinearForm* f12 = cup(c, 1, 2, 2);
+        ASSERT_NE(f11, nullptr);
+        ASSERT_NE(f12, nullptr);
+        EXPECT_EQ(f11->image().str(), "Z_2");
+        EXPECT_EQ(f12->image().str(), "Z_2");
+    }
+    // RP^4 with Z coefficients: H^2 = H^4 = Z_2, and x^2 generates H^4.
+    {
+        CellularData c(Example<4>::rp4());
+        const BilinearForm* f = cup(c, 2, 2, 0);
+        ASSERT_NE(f, nullptr);
+        EXPECT_EQ(f->image().str(), "Z_2");
+    }
+    // RP^2 x S^1 with Z coefficients: H^1 = Z, H^2 = Z + Z_2, H^3 = Z_2.
+    // The generator of H^1 is pulled back from S^1, so its square is zero.
+    {
+        CellularData c(Example<3>::rp2xs1());
+        const BilinearForm* f = cup(c, 1, 1, 0);
+        ASSERT_NE(f, nullptr);
+        EXPECT_TRUE(f->image().isTrivial());
+    }
+    // A census manifold with two torus cusps and a non-zero product
+    // H^1 x H^1 -> H^2 = Z, both as an ideal triangulation and truncated
+    // to a manifold with real boundary.
+    {
+        Triangulation<3> t = Triangulation<3>::rehydrate("ebdbcdddddddx");
+        ASSERT_TRUE(t.isIdeal());
+        CellularData ci(t);
+        const BilinearForm* fi = cup(ci, 1, 1, 0);
+        ASSERT_NE(fi, nullptr);
+        EXPECT_EQ(fi->image().str(), "Z");
+
+        t.truncateIdeal();
+        t.simplify();
+        ASSERT_TRUE(t.hasBoundaryTriangles());
+        CellularData cf(t);
+        const BilinearForm* ff = cup(cf, 1, 1, 0);
+        ASSERT_NE(ff, nullptr);
+        EXPECT_EQ(ff->image().str(), "Z");
+        EXPECT_TRUE(leibniz(cf, 3));
+        EXPECT_TRUE(associative(cf, 3));
+    }
+    // Invalid requests.
+    {
+        CellularData c(Example<3>::threeTorus());
+        EXPECT_EQ(cup(c, 2, 2, 0), nullptr); // degree too high
+        EXPECT_EQ(c.bilinearForm(CellularData::FormLocator(
+            CellularData::cupproductForm,
+            CellularData::GroupLocator(1, CellularData::coVariant,
+                CellularData::MIX_coord, 0),
+            CellularData::GroupLocator(1, CellularData::contraVariant,
+                CellularData::MIX_coord, 0))), nullptr);
+        EXPECT_EQ(c.bilinearForm(CellularData::FormLocator(
+            CellularData::cupproductForm,
+            CellularData::GroupLocator(1, CellularData::contraVariant,
+                CellularData::STD_coord, 0),
+            CellularData::GroupLocator(1, CellularData::contraVariant,
+                CellularData::MIX_coord, 0))), nullptr);
+    }
+}
+
+TEST(CellularDataTest, cupProductMatchesIntersectionForm) {
+    // For a closed orientable 4-manifold, the cup product pairing on H^2
+    // (mod torsion) is the intersection form, up to the choice of
+    // fundamental class.
+    for (const auto& [name, tri] : {
+            std::make_pair("CP2", Example<4>::cp2()),
+            std::make_pair("S2 x S2", Example<4>::s2xs2()),
+            std::make_pair("S2 x~ S2", Example<4>::s2xs2Twisted()),
+            std::make_pair("T4", Example<4>::fourTorus()),
+            std::make_pair("K3", Example<4>::k3()) }) {
+        SCOPED_TRACE_CSTRING(name);
+        CellularData c(tri);
+        const BilinearForm* f = cup(c, 2, 2, 0);
+        ASSERT_NE(f, nullptr);
+        regina::IntersectionForm cupForm(pairingMatrix(*f, true));
+        regina::IntersectionForm expect = tri.intersectionForm();
+        EXPECT_EQ(cupForm.rank(), expect.rank());
+        EXPECT_EQ(std::abs(cupForm.signature()), std::abs(expect.signature()));
+        EXPECT_EQ(cupForm.even(), expect.even());
+    }
+
+    // In dimension 3, the image of H^1 x H^1 -> H^2 should match that of
+    // the PD-based intersection form H_2 x H_2 -> H_1.
+    for (const auto& m : trulyClosed3()) {
+        if (! m.tri.isOrientable())
+            continue;
+        SCOPED_TRACE_CSTRING(m.name);
+        CellularData c(m.tri);
+        const BilinearForm* f = cup(c, 1, 1, 0);
+        const BilinearForm* g = c.bilinearForm(CellularData::FormLocator(
+            CellularData::intersectionForm,
+            CellularData::GroupLocator(2, CellularData::coVariant,
+                CellularData::DUAL_coord, 0),
+            CellularData::GroupLocator(2, CellularData::coVariant,
+                CellularData::STD_REL_BDRY_coord, 0)));
+        ASSERT_NE(f, nullptr);
+        ASSERT_NE(g, nullptr);
+        EXPECT_TRUE(f->image() == g->image());
+    }
+}
+
+TEST(CellularDataTest, cupProductIdeal) {
+    for (const auto& m : bounded3()) {
+        if (! m.tri.isIdeal())
+            continue;
+        SCOPED_TRACE_CSTRING(m.name);
+        EXPECT_TRUE(idealMatchesTruncated(m.tri));
+    }
+    // Two-cusped census manifolds, two of which have non-zero products
+    // H^1 x H^1 -> H^2.
+    for (const char* sig : { "eahbcdddhsssj", "ebdbcdddddddx",
+            "eahbcdddjxxxj" }) {
+        SCOPED_TRACE_CSTRING(sig);
+        EXPECT_TRUE(idealMatchesTruncated(
+            Triangulation<3>::rehydrate(sig)));
+    }
+}
+
+namespace {
+    const BilinearForm* relCup(const CellularData& c, unsigned long p,
+            bool lRel, unsigned long q, bool rRel, unsigned long cof) {
+        return c.bilinearForm(CellularData::FormLocator(
+            CellularData::cupproductForm,
+            CellularData::GroupLocator(p, CellularData::contraVariant,
+                lRel ? CellularData::MIX_REL_BDRY_coord :
+                CellularData::MIX_coord, cof),
+            CellularData::GroupLocator(q, CellularData::contraVariant,
+                rRel ? CellularData::MIX_REL_BDRY_coord :
+                CellularData::MIX_coord, cof)));
+    }
+
+    /**
+     * Lefschetz duality: H^p(M) x H^{n-p}(M, dM) -> H^n(M, dM) is perfect
+     * with Z_2 coefficients, and on free parts with Z coefficients if M is
+     * orientable.  Also checks the other order of the factors.
+     */
+    bool lefschetz(const CellularData& c, unsigned long n, bool orientable) {
+        for (unsigned long p = 0; p <= n; ++p)
+            for (bool relFirst : { false, true }) {
+                const BilinearForm* f2 = relCup(c, p, relFirst, n - p,
+                    ! relFirst, 2);
+                if (! f2 || ! invertible(pairingMatrix(*f2, false), 2))
+                    return false;
+                if (orientable) {
+                    const BilinearForm* f = relCup(c, p, relFirst, n - p,
+                        ! relFirst, 0);
+                    if (! f || ! invertible(pairingMatrix(*f, true), 0))
+                        return false;
+                }
+            }
+        return true;
+    }
+
+    Triangulation<3> truncated(const char* sig) {
+        Triangulation<3> t = Triangulation<3>::rehydrate(sig);
+        t.truncateIdeal();
+        t.simplify();
+        return t;
+    }
+}
+
+TEST(CellularDataTest, relativeCupProduct) {
+    for (const auto& m : bounded3()) {
+        if (m.tri.isIdeal() || m.tri.isClosed())
+            continue;
+        SCOPED_TRACE_CSTRING(m.name);
+        EXPECT_TRUE(lefschetz(CellularData(m.tri), 3, m.tri.isOrientable()));
+    }
+    for (const char* sig : { "ebdbcdddddddx", "eahbcdddjxxxj" }) {
+        SCOPED_TRACE_CSTRING(sig);
+        Triangulation<3> t = truncated(sig);
+        EXPECT_TRUE(lefschetz(CellularData(t), 3, t.isOrientable()));
+    }
+    for (const auto& m : fours()) {
+        if (m.tri.isIdeal() || m.tri.isClosed())
+            continue;
+        SCOPED_TRACE_CSTRING(m.name);
+        EXPECT_TRUE(lefschetz(CellularData(m.tri), 4, m.tri.isOrientable()));
+    }
+    // For a closed manifold the relative and absolute products agree.
+    {
+        CellularData c(Example<3>::threeTorus());
+        const BilinearForm* a = cup(c, 1, 1, 0);
+        const BilinearForm* r = relCup(c, 1, true, 1, false, 0);
+        ASSERT_NE(a, nullptr);
+        ASSERT_NE(r, nullptr);
+        EXPECT_EQ(a->image(), r->image());
+    }
+    // Not yet available for ideal triangulations.
+    {
+        CellularData c(Example<3>::figureEight());
+        EXPECT_EQ(relCup(c, 1, true, 1, false, 0), nullptr);
+        EXPECT_NE(cup(c, 1, 1, 0), nullptr);
+    }
+}
+
+TEST(CellularDataTest, newCoordinateSystems) {
+    using CD = CellularData;
+    auto group = [](const CD& c, unsigned long k, CD::variance_type var,
+            CD::homology_coordinate_system hcs) {
+        return c.unmarkedGroup(CD::GroupLocator(k, var, hcs, 0));
+    };
+    // Bounded: compare with the STD versions, and check Lefschetz duality
+    // H_k(M, dM) = H^{n-k}(M) on the level of groups.
+    for (const auto& m : bounded3()) {
+        if (m.tri.isIdeal() || m.tri.isClosed())
+            continue;
+        SCOPED_TRACE_CSTRING(m.name);
+        CD c(m.tri);
+        for (unsigned long k = 0; k <= 3; ++k) {
+            const auto* sr = group(c, k, CD::coVariant, CD::STD_REL_BDRY_coord);
+            const auto* mr = group(c, k, CD::coVariant, CD::MIX_REL_BDRY_coord);
+            const auto* dr = group(c, k, CD::coVariant, CD::DUAL_REL_BDRY_coord);
+            ASSERT_NE(sr, nullptr);
+            ASSERT_NE(mr, nullptr);
+            ASSERT_NE(dr, nullptr);
+            EXPECT_EQ(*sr, *mr);
+            EXPECT_EQ(*sr, *dr);
+            if (k < 3) {
+                const auto* sb = group(c, k, CD::coVariant, CD::STD_BDRY_coord);
+                const auto* mb = group(c, k, CD::coVariant, CD::MIX_BDRY_coord);
+                const auto* db = group(c, k, CD::coVariant, CD::DUAL_BDRY_coord);
+                ASSERT_NE(sb, nullptr);
+                ASSERT_NE(mb, nullptr);
+                ASSERT_NE(db, nullptr);
+                EXPECT_EQ(*sb, *mb);
+                EXPECT_EQ(*sb, *db);
+            }
+            if (m.tri.isOrientable()) {
+                const auto* coh = group(c, 3 - k, CD::contraVariant,
+                    CD::STD_coord);
+                ASSERT_NE(coh, nullptr);
+                EXPECT_EQ(*dr, *coh);
+            }
+        }
+    }
+    // Ideal: the MIX versions exist, the DUAL versions do not.
+    {
+        CD c(Example<3>::figureEight());
+        EXPECT_NE(group(c, 1, CD::coVariant, CD::MIX_BDRY_coord), nullptr);
+        EXPECT_EQ(*group(c, 1, CD::coVariant, CD::MIX_BDRY_coord),
+            *group(c, 1, CD::coVariant, CD::STD_BDRY_coord));
+        EXPECT_EQ(*group(c, 2, CD::coVariant, CD::MIX_REL_BDRY_coord),
+            *group(c, 2, CD::coVariant, CD::STD_REL_BDRY_coord));
+        EXPECT_EQ(group(c, 1, CD::coVariant, CD::DUAL_BDRY_coord), nullptr);
+        EXPECT_EQ(group(c, 1, CD::coVariant, CD::DUAL_REL_BDRY_coord),
+            nullptr);
+        EXPECT_EQ(c.homGroup(CD::HomLocator(
+            CD::GroupLocator(1, CD::coVariant, CD::DUAL_BDRY_coord, 0),
+            CD::GroupLocator(1, CD::coVariant, CD::DUAL_coord, 0))), nullptr);
+    }
+}
+
