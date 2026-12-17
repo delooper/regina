@@ -47,6 +47,7 @@
 #include "triangulation/dim4.h"
 #include "triangulation/example3.h"
 #include "triangulation/example4.h"
+#include "utilities/exception.h"
 
 #include "testhelper.h"
 
@@ -1127,3 +1128,243 @@ TEST(CellularDataTest, newCoordinateSystems) {
     }
 }
 
+namespace {
+    using regina::GroupExpression;
+    using regina::GroupPresentation;
+    using regina::InvalidArgument;
+    using regina::Perm;
+    using Rep = std::vector<std::vector<unsigned long>>;
+
+    // The action of a word: apply its generators from left to right.
+    std::vector<unsigned long> actOf(const Rep& rep, size_t deg,
+            const GroupExpression& w) {
+        std::vector<unsigned long> img(deg);
+        std::iota(img.begin(), img.end(), 0);
+        for (const auto& t : w.terms()) {
+            const auto& p = rep[t.generator];
+            std::vector<unsigned long> inv(deg);
+            for (size_t i = 0; i < deg; ++i)
+                inv[p[i]] = i;
+            for (long k = 0; k < std::abs(t.exponent); ++k)
+                for (auto& x : img)
+                    x = (t.exponent > 0 ? p[x] : inv[x]);
+        }
+        return img;
+    }
+
+    bool transitive(const Rep& rep, size_t deg) {
+        std::vector<char> seen(deg, 0);
+        std::vector<unsigned long> queue{ 0 };
+        seen[0] = 1;
+        for (size_t h = 0; h < queue.size(); ++h)
+            for (const auto& p : rep)
+                if (! seen[p[queue[h]]]) {
+                    seen[p[queue[h]]] = 1;
+                    queue.push_back(p[queue[h]]);
+                }
+        return queue.size() == deg;
+    }
+
+    /**
+     * Up to maxReps transitive permutation representations of the given
+     * presentation, found by brute force on a simplified presentation and
+     * pulled back along the simplification.
+     */
+    std::vector<Rep> transitiveReps(const GroupPresentation& pres,
+            size_t deg, size_t maxReps) {
+        GroupPresentation q(pres);
+        auto hom = q.simplify();
+        size_t g = q.countGenerators();
+        std::vector<Rep> ans;
+        if (g > 3)
+            return ans;
+        std::vector<std::vector<unsigned long>> perms;
+        std::vector<unsigned long> p(deg);
+        std::iota(p.begin(), p.end(), 0);
+        do perms.push_back(p); while (std::next_permutation(p.begin(),
+            p.end()));
+        size_t total = 1;
+        for (size_t i = 0; i < g; ++i)
+            total *= perms.size();
+        for (size_t code = 0; code < total && ans.size() < maxReps; ++code) {
+            Rep r(g);
+            size_t c = code;
+            for (size_t i = 0; i < g; ++i) {
+                r[i] = perms[c % perms.size()];
+                c /= perms.size();
+            }
+            if (! transitive(r, deg))
+                continue;
+            bool ok = true;
+            for (const auto& rel : q.relations()) {
+                auto img = actOf(r, deg, rel);
+                for (size_t i = 0; ok && i < deg; ++i)
+                    ok = (img[i] == i);
+                if (! ok)
+                    break;
+            }
+            if (! ok)
+                continue;
+            Rep big(pres.countGenerators());
+            for (size_t i = 0; i < big.size(); ++i) {
+                GroupExpression w;
+                if (hom)
+                    w = hom->evaluate(i);
+                else
+                    w.addTermLast(i, 1);
+                big[i] = actOf(r, deg, w);
+            }
+            ans.push_back(std::move(big));
+        }
+        return ans;
+    }
+
+    /**
+     * The cover of tri given by a representation of coverPresentation():
+     * crossing an interior facet F that is not in the maximal tree, from
+     * F->embedding(0) to F->embedding(1), takes sheet p(j) to sheet j,
+     * where p is the permutation of the generator coverGenerator(F).
+     */
+    template <int n>
+    Triangulation<n> coverOf(const Triangulation<n>& tri,
+            const CellularData& c, const Rep& rep, size_t deg) {
+        Triangulation<n> ans;
+        for (size_t i = 0; i < tri.size() * deg; ++i)
+            ans.newSimplex();
+        for (auto F : tri.template faces<n - 1>()) {
+            if (F->isBoundary())
+                continue;
+            const auto& e0 = F->embedding(0);
+            const auto& e1 = F->embedding(1);
+            Perm<n + 1> gluing = e0.simplex()->adjacentGluing(e0.face());
+            std::vector<unsigned long> sheet(deg);
+            std::iota(sheet.begin(), sheet.end(), 0);
+            long gen = c.coverGenerator(F->index());
+            if (gen >= 0) {
+                const auto& p = rep[gen];
+                for (size_t j = 0; j < deg; ++j)
+                    sheet[p[j]] = j;
+            }
+            for (size_t i = 0; i < deg; ++i)
+                ans.simplex(e0.simplex()->index() * deg + i)->join(
+                    e0.face(),
+                    ans.simplex(e1.simplex()->index() * deg + sheet[i]),
+                    gluing);
+        }
+        return ans;
+    }
+
+    template <int n>
+    void verifyCovers(const char* name, const Triangulation<n>& tri,
+            size_t deg, size_t maxReps) {
+        SCOPED_TRACE_CSTRING(name);
+        SCOPED_TRACE_NUMERIC(deg);
+        CellularData c(tri);
+        auto reps = transitiveReps(c.coverPresentation(), deg, maxReps);
+        EXPECT_FALSE(reps.empty());
+        Rep trivial(c.coverPresentation().countGenerators(),
+            std::vector<unsigned long>{ 0 });
+        auto base = c.coverHomology(trivial);
+        long chi = 0;
+        for (int k = 0; k <= n; ++k)
+            chi += (k % 2 ? -1 : 1) * long(base[k].rank());
+        for (const auto& r : reps) {
+            auto h = c.coverHomology(r);
+            ASSERT_EQ(h.size(), n + 1);
+            Triangulation<n> cover = coverOf(tri, c, r, deg);
+            ASSERT_TRUE(cover.isValid());
+            ASSERT_TRUE(cover.isConnected());
+            EXPECT_EQ(h[0], AbelianGroup(1));
+            for (int k = 1; k < n; ++k)
+                EXPECT_EQ(h[k], cover.homology(k));
+            long chiCover = 0;
+            for (int k = 0; k <= n; ++k)
+                chiCover += (k % 2 ? -1 : 1) * long(h[k].rank());
+            EXPECT_EQ(chiCover, long(deg) * chi);
+        }
+    }
+}
+
+TEST(CellularDataTest, coverTrivialRepresentation) {
+    // The degree one cover is the manifold itself, in DUAL_coord.
+    auto verify = [](const CellularData& c, unsigned long n) {
+        std::vector<std::vector<unsigned long>> trivial(
+            c.coverPresentation().countGenerators(),
+            std::vector<unsigned long>{ 0 });
+        auto h = c.coverHomology(trivial);
+        if (h.size() != n + 1)
+            return false;
+        for (unsigned long k = 0; k <= n; ++k) {
+            const auto* g = c.unmarkedGroup(CellularData::GroupLocator(k,
+                CellularData::coVariant, CellularData::DUAL_coord, 0));
+            if (! g || ! (*g == h[k]))
+                return false;
+        }
+        return true;
+    };
+    for (const auto& m : closed3()) {
+        SCOPED_TRACE_CSTRING(m.name);
+        EXPECT_TRUE(verify(CellularData(m.tri), 3));
+    }
+    for (const auto& m : bounded3()) {
+        SCOPED_TRACE_CSTRING(m.name);
+        EXPECT_TRUE(verify(CellularData(m.tri), 3));
+    }
+    for (const auto& m : fours()) {
+        SCOPED_TRACE_CSTRING(m.name);
+        EXPECT_TRUE(verify(CellularData(m.tri), 4));
+    }
+}
+
+TEST(CellularDataTest, coverHomologyMatchesCoverTriangulation) {
+    // Closed, ideal and bounded 3-manifolds, and closed 4-manifolds.
+    verifyCovers<3>("Figure eight", Example<3>::figureEight(), 2, 4);
+    verifyCovers<3>("Figure eight", Example<3>::figureEight(), 3, 4);
+    verifyCovers<3>("Trefoil", Example<3>::trefoil(), 3, 4);
+    verifyCovers<3>("Whitehead link", Example<3>::whitehead(), 2, 4);
+    verifyCovers<3>("Gieseking", Example<3>::gieseking(), 2, 4);
+    verifyCovers<3>("L(5,2)", Example<3>::lens(5, 2), 5, 2);
+    verifyCovers<3>("Poincare", Example<3>::poincare(), 5, 3);
+    verifyCovers<3>("RP2 x S1", Example<3>::rp2xs1(), 2, 4);
+    verifyCovers<3>("Genus two handlebody", Example<3>::handlebody(2), 3, 4);
+    verifyCovers<3>("Solid Klein bottle",
+        Example<3>::solidKleinBottle(), 2, 4);
+    verifyCovers<3>("LST(3,4,7)", Example<3>::lst(3, 4), 3, 3);
+    verifyCovers<4>("RP4", Example<4>::rp4(), 2, 2);
+    verifyCovers<4>("S3 x S1", Example<4>::s3xs1(), 3, 2);
+    verifyCovers<4>("S3 x~ S1", Example<4>::s3xs1Twisted(), 2, 2);
+}
+
+TEST(CellularDataTest, coverKnownGroups) {
+    // The double cyclic cover of the figure eight knot complement has
+    // H1 = Z + Z_5, since |Delta(-1)| = 5.
+    {
+        CellularData c(Example<3>::figureEight());
+        auto reps = transitiveReps(c.coverPresentation(), 2, 1);
+        ASSERT_EQ(reps.size(), 1);
+        EXPECT_EQ(c.coverHomology(reps[0])[1], AbelianGroup(1, { 5 }));
+    }
+    // The Poincare homology sphere has pi1 = binary icosahedral, which
+    // maps onto A5; the degree 5 cover is S^3 / (binary tetrahedral),
+    // whose H1 is Z_3.
+    {
+        CellularData c(Example<3>::poincare());
+        auto reps = transitiveReps(c.coverPresentation(), 5, 1);
+        ASSERT_EQ(reps.size(), 1);
+        auto h = c.coverHomology(reps[0]);
+        EXPECT_EQ(h[1], AbelianGroup(0, { 3 }));
+        EXPECT_EQ(h[3], AbelianGroup(1));
+    }
+    // Representations that are not homomorphisms are rejected.
+    {
+        CellularData c(Example<3>::lens(5, 2));
+        std::vector<std::vector<unsigned long>> bad(
+            c.coverPresentation().countGenerators(),
+            std::vector<unsigned long>{ 1, 0 });
+        EXPECT_THROW(c.coverHomology(bad), InvalidArgument);
+        bad[0] = { 0, 0 };
+        EXPECT_THROW(c.coverHomology(bad), InvalidArgument);
+        bad.pop_back();
+        EXPECT_THROW(c.coverHomology(bad), InvalidArgument);
+    }
+}

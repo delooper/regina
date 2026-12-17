@@ -1194,6 +1194,9 @@ private:
     * See cellulardata.init.bdry.cpp.  Must be called after fillChainMaps().
     */
    void fillNewCoordinateSystems();
+   void fillDualWordles();
+   template <int n>
+   void fillDualWordles(const Triangulation<n>& tri);
    template <int n>
    void fillNewCoordinateSystems(const Triangulation<n>& tri);
 
@@ -1555,6 +1558,55 @@ public:
      */
     const GroupPresentation* groupPresentation( 
           const GroupPresLocator &g_desc ) const;
+
+    /**
+     *  The presentation of the fundamental group that the wordles of
+     *  DUAL_coord are written in.  This is
+     *  *groupPresentation(GroupPresLocator(whole_manifold, 0)), with its
+     *  generators exactly as described there (it is not simplified).
+     *
+     *  The DUAL_coord chain complex stored by this class is the cellular
+     *  chain complex of the universal cover, as a complex of free
+     *  Z[pi1]-modules: the "trans" field of each boundary incidence says
+     *  which translate of the lift of the face appears.
+     */
+    const GroupPresentation& coverPresentation() const;
+
+    /**
+     *  The generator of coverPresentation() that corresponds to crossing
+     *  the given codimension-1 face of the triangulation, from its
+     *  embedding(0) to its embedding(1).
+     *
+     *  @param facet the index of a codimension-1 face (a triangle of a
+     *   3-manifold triangulation, or a tetrahedron of a 4-manifold
+     *   triangulation).
+     *  @return the generator, or -1 if crossing this face is trivial
+     *   (that is, the face is in the maximal tree or on the boundary).
+     */
+    long coverGenerator(unsigned long facet) const;
+
+    /**
+     *  Computes the homology of the covering space of the manifold given
+     *  by a permutation representation of its fundamental group, using
+     *  the DUAL_coord cell structure lifted to the cover.
+     *
+     *  \pre the manifold is connected.
+     *
+     *  @param rep one permutation for each generator of
+     *   coverPresentation(), all of the same degree d.  The permutation
+     *   for generator g is given by its images: g sends i to rep[g][i].
+     *   A word acts by applying its generators from left to right.
+     *  @return the groups H_0, ..., H_n of the degree d cover, where n is
+     *   the dimension.  For a manifold with real boundary this is the
+     *   homology of the cover itself; for an ideal triangulation it is the
+     *   homology of the cover of the compact manifold with the ideal
+     *   vertices truncated.
+     *  @throws InvalidArgument if the permutations do not all have the
+     *   same degree, are not permutations, or do not satisfy the relations
+     *   of coverPresentation().
+     */
+    std::vector<AbelianGroup> coverHomology(
+        const std::vector<std::vector<unsigned long>>& rep) const;
 
     /**
      *  Describes the homomorphisms from the fundamental group of the boundary

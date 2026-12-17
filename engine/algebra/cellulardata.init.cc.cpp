@@ -39,8 +39,10 @@
  *  General comment: in the code you'll see lots of "TODO: compute wordle!" 
  *   comments. The wordle is the key information needed when one lifts the 
  *   triangulation or CW structure to the universal cover.  It keeps track of 
- *   lifts.  At present this is only implemented for parts of the skeleton and 
- *   it is a slow on-going process to fully implement it. 
+ *   lifts.  For DUAL_coord, the wordles in every dimension are filled in
+ *   afterwards by fillDualWordles() (cellulardata.init.cover.cpp), which
+ *   replaces the DUAL_coord entries of genCC built here; the remaining
+ *   TODOs below are for the STD_coord and MIX_coord complexes.
  */
 namespace regina {
  
@@ -415,7 +417,6 @@ void CellularData::fillDualHomologyCC()
        // consider as permutation of {2,3,4}
        delta = delta * Perm<5>( 0, delta[0] ); 
        // kill permutation of {0,1} part of delta
-       // TODO fill wordle
        CC->setEntry( MultiIndex< unsigned long >( dcIxLookup( edg ), 3*i+j ),  
                      coverFacetData( i, delta.sign(), wordle ) );
    } } }
@@ -434,7 +435,6 @@ void CellularData::fillDualHomologyCC()
        Perm<5> edginc( edg->embedding(0).vertices() );
        Perm<5> vrtinc( pen->vertexMapping( edginc[j] ) );
        Perm<5> delta( vrtinc.inverse()*edginc*Perm<5>(1, j) );
-       // TODO fill wordle
        CC->setEntry( MultiIndex< unsigned long >( dcIxLookup(vrt), 4*i+j ),  
                     coverFacetData( i, delta.sign(), wordle ) );
    } } }
@@ -502,7 +502,6 @@ void CellularData::fillDualHomologyCC()
       Perm<4> edginc( edg->embedding(0).vertices() );
       Perm<4> vrtinc( tet->vertexMapping( edginc[j] ) );
       Perm<4> delta( vrtinc.inverse()*edginc*Perm<4>(1, j) );
-      // TODO fill wordle
       CC->setEntry( MultiIndex< unsigned long >( dcIxLookup( vrt ), 2*i+j ),  
                     coverFacetData( i, delta.sign(), wordle ) );
   } } }
