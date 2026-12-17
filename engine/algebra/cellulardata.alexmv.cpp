@@ -57,6 +57,7 @@
 #include "algebra/cellulardata.h"
 #include "algebra/grouppresentation.h"
 #include "algebra/laurentmv.h"
+#include "algebra/groebner.h"
 #include "algebra/markedabeliangroup.h"
 #include "triangulation/dim3.h"
 #include "triangulation/dim4.h"
@@ -424,6 +425,104 @@ LaurentMV CellularData::alexanderPolynomial() const {
     LaurentMV ans = fromFlint(gcd, mu);
     ans.normalise();
     return ans;
+}
+
+
+namespace {
+
+/**
+ * Steps to the next k-subset of {0, ..., n-1} in lexicographic order;
+ * returns false after the last one.
+ */
+bool nextCombination(std::vector<size_t>& c, size_t n) {
+    size_t k = c.size();
+    size_t i = k;
+    while (i > 0 && c[i - 1] == n - k + i - 1)
+        --i;
+    if (i == 0)
+        return false;
+    ++c[i - 1];
+    for (size_t j = i; j < k; ++j)
+        c[j] = c[j - 1] + 1;
+    return true;
+}
+
+} // anonymous namespace
+
+LaurentIdealMV CellularData::alexanderElementaryIdeal(size_t k,
+        const GroebnerOptions& options) const {
+    Mat m = alexanderMatrix();
+    size_t mu = groupPresentation(GroupPresLocator(whole_manifold, 0))->
+        markedAbelianisation().rank();
+    LaurentIdealMV unit(mu, { LaurentMV(LaurentMV::Exponent(mu, 0),
+        Integer(1)) });
+
+    // Unit elimination lowers the number of generators and the minor size
+    // together, so E_k is unchanged.
+    eliminateUnits(m);
+    size_t g = m.size();
+    if (k >= g)
+        return unit;
+    size_t size = g - k;
+    size_t r = m[0].size();
+    if (size > r)
+        return LaurentIdealMV(mu);
+    shiftToPolynomials(m, mu);
+
+    Ctx ctx(mu);
+    std::vector<std::vector<Poly>> fm;
+    for (const auto& row : m) {
+        std::vector<Poly> fr;
+        for (const auto& x : row)
+            fr.push_back(toFlint(x, ctx));
+        fm.push_back(std::move(fr));
+    }
+
+    // Add the minors in batches, skipping those already in the ideal.
+    LaurentIdealMV ideal(mu);
+    std::vector<LaurentMV> batch;
+    auto flush = [&]() {
+        if (batch.empty())
+            return;
+        std::vector<LaurentMV> gens(ideal.basis());
+        gens.insert(gens.end(), batch.begin(), batch.end());
+        ideal = LaurentIdealMV(mu, gens, options);
+        batch.clear();
+    };
+    const size_t batchSize = 16;
+
+    std::vector<size_t> rows(size);
+    for (size_t i = 0; i < size; ++i)
+        rows[i] = i;
+    do {
+        std::vector<size_t> cols(size);
+        for (size_t i = 0; i < size; ++i)
+            cols[i] = i;
+        do {
+            std::vector<std::vector<Poly>> sub;
+            for (size_t i : rows) {
+                std::vector<Poly> row;
+                for (size_t j : cols)
+                    row.push_back(fm[i][j]);
+                sub.push_back(std::move(row));
+            }
+            LaurentMV d = fromFlint(determinant(sub, ctx), mu);
+            if (d.isZero() || ideal.contains(d))
+                continue;
+            if (d.isUnit())
+                return unit;
+            d.normalise();
+            if (std::find(batch.begin(), batch.end(), d) == batch.end())
+                batch.push_back(std::move(d));
+            if (batch.size() >= batchSize) {
+                flush();
+                if (ideal.isUnit())
+                    return ideal;
+            }
+        } while (nextCombination(cols, r));
+    } while (nextCombination(rows, g));
+    flush();
+    return ideal;
 }
 
 } // namespace regina

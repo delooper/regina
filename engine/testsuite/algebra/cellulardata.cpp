@@ -42,6 +42,7 @@
 #include "algebra/cellulardata.simpaut.h"
 #include "algebra/laurentideal.h"
 #include "algebra/laurentmv.h"
+#include "algebra/groebner.h"
 #include "algebra/intersectionform.h"
 #include "algebra/markedabeliangroup.h"
 #include "maths/laurent.h"
@@ -2096,7 +2097,10 @@ TEST(CellularDataTest, alexanderPolynomialLinks) {
         LaurentMV d = cd.alexanderPolynomial();
         size_t mu = c.link.countComponents();
         ASSERT_EQ(d.countVariables(), mu);
-        EXPECT_TRUE(equivalent(d, c.expect, mu == 2 ? 2 : 1)) << d.str();
+        // simplify() is randomised, so the basis of H_1 depends on what
+        // ran before; for the Whitehead link a change of basis with entry
+        // 3 has been seen, so search entries up to 3 when mu = 2.
+        EXPECT_TRUE(equivalent(d, c.expect, mu == 2 ? 3 : 1)) << d.str();
         // Symmetry.
         EXPECT_TRUE(d.inverted().equalUpToUnits(d));
         // Torres: Delta(1, ..., 1) is +-lk for two components and 0 for
@@ -2112,7 +2116,7 @@ TEST(CellularDataTest, alexanderPolynomialLinks) {
         u.subdivide();
         u.simplify();
         LaurentMV du = CellularData(u).alexanderPolynomial();
-        EXPECT_TRUE(equivalent(du, d, mu == 2 ? 2 : 1)) << du.str();
+        EXPECT_TRUE(equivalent(du, d, mu == 2 ? 3 : 1)) << du.str();
     }
 }
 
@@ -2154,4 +2158,110 @@ TEST(CellularDataTest, alexanderPolynomialOther) {
     LaurentMV a = CellularData(fig8).alexanderPolynomial();
     fig8.truncateIdeal();
     EXPECT_TRUE(CellularData(fig8).alexanderPolynomial().equalUpToUnits(a));
+}
+
+TEST(CellularDataTest, alexanderElementaryIdealsMV) {
+    using regina::ExampleLink;
+    using regina::LaurentIdealMV;
+
+    // Knots: E_0 = 0, E_1 = (Delta), and E_k agrees with the
+    // single-variable alexanderIdeal(k - 1) up to t <-> t^-1.
+    regina::Link tf = ExampleLink::trefoil();
+    tf.composeWith(ExampleLink::figureEight());
+    regina::Link tt = ExampleLink::trefoil();
+    tt.composeWith(ExampleLink::trefoil());
+    struct Knot {
+        const char* name;
+        regina::Link link;
+        LaurentIdealMV e2;
+    };
+    LaurentIdealMV unit1(1, { mv({ { { 0 }, 1 } }, 1) });
+    std::vector<Knot> knots {
+        { "trefoil", ExampleLink::trefoil(), unit1 },
+        { "figure eight", ExampleLink::figureEight(), unit1 },
+        // Alexander module Z[t^±]/(t^2-t+1) + Z[t^±]/(t^2-3t+1), so
+        // E_2 = (t^2-t+1, t^2-3t+1) = (2, t^2+t+1): not principal.
+        { "3_1 # 4_1", tf, LaurentIdealMV(1, {
+            mv({ { { 0 }, 2 } }, 1),
+            mv({ { { 2 }, 1 }, { { 1 }, 1 }, { { 0 }, 1 } }, 1) }) },
+        // Z[t^±]/(Delta) twice: E_2 = (Delta).
+        { "3_1 # 3_1", tt, LaurentIdealMV(1, {
+            mv({ { { 2 }, 1 }, { { 1 }, -1 }, { { 0 }, 1 } }, 1) }) },
+    };
+    for (const auto& k : knots) {
+        SCOPED_TRACE_CSTRING(k.name);
+        Triangulation<3> t = k.link.complement();
+        t.simplify();
+        CellularData cd(t);
+        EXPECT_TRUE(cd.alexanderElementaryIdeal(0).isZero());
+        LaurentMV delta = cd.alexanderPolynomial();
+        EXPECT_EQ(cd.alexanderElementaryIdeal(1),
+            LaurentIdealMV(1, { delta }));
+        EXPECT_EQ(cd.alexanderElementaryIdeal(2), k.e2);
+        EXPECT_TRUE(cd.alexanderElementaryIdeal(3).isUnit());
+        for (unsigned long j = 1; j <= 3; ++j) {
+            std::vector<LaurentMV> gens;
+            for (const auto& p : cd.alexanderIdeal(j - 1))
+                gens.push_back(fromLaurent(p));
+            LaurentIdealMV old(1, gens);
+            LaurentIdealMV e = cd.alexanderElementaryIdeal(j);
+            EXPECT_TRUE(old == e || old.inverted() == e) << j;
+        }
+        // Retriangulating changes at most t <-> t^-1.
+        Triangulation<3> u(t);
+        u.subdivide();
+        u.simplify();
+        LaurentIdealMV e2 = CellularData(u).alexanderElementaryIdeal(2);
+        EXPECT_TRUE(e2 == k.e2 || e2.inverted() == k.e2);
+    }
+
+    // Links with mu >= 2: E_1 = Delta * (t_1 - 1, ..., t_mu - 1)
+    // (Torres; Crowell-Fox), whatever the basis of H_1.
+    for (const auto& [name, link] : std::vector<std::pair<const char*,
+            regina::Link>> {
+            { "Hopf", ExampleLink::hopf() },
+            { "Whitehead", ExampleLink::whitehead() },
+            { "Borromean", ExampleLink::borromean() },
+            { "T(2,4)", ExampleLink::torus(2, 4) },
+            { "T(3,3)", ExampleLink::torus(3, 3) } }) {
+        SCOPED_TRACE_CSTRING(name);
+        Triangulation<3> t = link.complement();
+        t.simplify();
+        CellularData cd(t);
+        size_t mu = link.countComponents();
+        LaurentMV delta = cd.alexanderPolynomial();
+        std::vector<LaurentMV> gens;
+        for (size_t i = 0; i < mu; ++i) {
+            std::vector<long> e(mu, 0);
+            LaurentMV ti(mu);
+            e[i] = 1;
+            ti.addTerm(e, 1);
+            ti.addTerm(std::vector<long>(mu, 0), -1);
+            gens.push_back(delta * ti);
+        }
+        EXPECT_TRUE(cd.alexanderElementaryIdeal(0).isZero());
+        EXPECT_EQ(cd.alexanderElementaryIdeal(1), LaurentIdealMV(mu, gens));
+        LaurentIdealMV e2 = cd.alexanderElementaryIdeal(2);
+        EXPECT_TRUE(e2.contains(cd.alexanderElementaryIdeal(1)));
+        EXPECT_TRUE(cd.alexanderElementaryIdeal(mu + 5).isUnit());
+    }
+    // T(3,3): E_2 is the augmentation ideal.
+    {
+        Triangulation<3> t = ExampleLink::torus(3, 3).complement();
+        t.simplify();
+        EXPECT_EQ(CellularData(t).alexanderElementaryIdeal(2),
+            LaurentIdealMV(3, { mv({ { { 1, 0, 0 }, 1 }, { { 0, 0, 0 }, -1 } }, 3),
+                mv({ { { 0, 1, 0 }, 1 }, { { 0, 0, 0 }, -1 } }, 3),
+                mv({ { { 0, 0, 1 }, 1 }, { { 0, 0, 0 }, -1 } }, 3) }));
+    }
+    // H_1 finite.
+    EXPECT_THROW(CellularData(Example<3>::poincare())
+        .alexanderElementaryIdeal(1), regina::FailedPrecondition);
+    // The pair limit.
+    regina::GroebnerOptions tiny;
+    tiny.maxPairs = 1;
+    Triangulation<3> b = ExampleLink::borromean().complement();
+    b.simplify();
+    EXPECT_THROW(CellularData(b).alexanderElementaryIdeal(1, tiny),
+        regina::UnsolvedCase);
 }

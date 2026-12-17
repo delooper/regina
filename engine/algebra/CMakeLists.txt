@@ -26,6 +26,7 @@ SET ( FILES
   markedabeliangroup.cpp
   laurentideal.cpp
   laurentmv.cpp
+  groebner.cpp
   )
 
 # Prepend folder name
@@ -41,6 +42,7 @@ if (${REGINA_INSTALL_DEV})
     cellulardata.h
     cellulardata.simpaut.h
     laurentmv.h
+    groebner.h
     grouppresentation.h
     intersectionform.h
     homgrouppresentation.h

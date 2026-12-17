@@ -4,6 +4,7 @@ SET ( FILES
   bilinearform.cpp
   cellulardata.cpp
   covers.cpp
+  groebner.cpp
   grouppresentation.cpp
   laurentideal.cpp
   markedabeliangroup.cpp
