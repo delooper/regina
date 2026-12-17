@@ -9,6 +9,7 @@ SET ( FILES
   cellulardata.init.bdry.cpp
   cellulardata.init.cover.cpp
   cellulardata.spin.cpp
+  cellulardata.alexmv.cpp
   cellulardata.init.cc.cpp
   cellulardata.init.hom.cpp
   cellulardata.init.indexing.cpp
@@ -24,6 +25,7 @@ SET ( FILES
   homgrouppresentation.cpp
   markedabeliangroup.cpp
   laurentideal.cpp
+  laurentmv.cpp
   )
 
 # Prepend folder name
@@ -38,6 +40,7 @@ if (${REGINA_INSTALL_DEV})
     bilinearform.h
     cellulardata.h
     cellulardata.simpaut.h
+    laurentmv.h
     grouppresentation.h
     intersectionform.h
     homgrouppresentation.h

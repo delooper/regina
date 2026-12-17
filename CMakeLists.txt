@@ -301,6 +301,14 @@ MACRO_LOG_FEATURE(GMP_FOUND
   "http://gmplib.org/"
   TRUE)
 
+FIND_PACKAGE(FLINT)
+INCLUDE_DIRECTORIES(${FLINT_INCLUDE_DIR})
+MACRO_LOG_FEATURE(FLINT_FOUND
+  "FLINT"
+  "Essential: multivariate polynomial arithmetic (Alexander polynomials)"
+  "https://flintlib.org/"
+  TRUE)
+
 FIND_PACKAGE(GMPXX)
 INCLUDE_DIRECTORIES(${GMPXX_INCLUDE_DIR})
 MACRO_LOG_FEATURE(GMPXX_FOUND

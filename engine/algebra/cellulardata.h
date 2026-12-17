@@ -43,6 +43,7 @@
 
 #include "algebra/markedabeliangroup.h"
 #include "algebra/bilinearform.h"
+#include "algebra/laurentmv.h"
 #include "algebra/homgrouppresentation.h"
 #include "algebra/grouppresentation.h"
 #include "utilities/boolset.h"
@@ -1665,6 +1666,35 @@ public:
      *  \exception FailedPrecondition H_1 does not have rank one.
      */
     LaurentIdeal alexanderIdeal(unsigned long k = 0) const;
+
+    /**
+     *  The Alexander matrix over Z[t_1^±1, ..., t_mu^±1], where mu is the
+     *  rank of H_1 and t_1, ..., t_mu are the free generators of the
+     *  abelianisation of groupPresentation(GroupPresLocator(whole_manifold,
+     *  0)) in its Smith normal form basis.  This is the boundary map
+     *  C_2 -> C_1 of the universal free abelian cover in DUAL_coord, with
+     *  the maximal tree collapsed: one row for each generator of that
+     *  presentation (a dual 1-cell not in the tree) and one column for
+     *  each dual 2-cell.  It presents the Alexander module of the pair
+     *  H_1(X~, p~).
+     *
+     *  \exception FailedPrecondition H_1 is finite.
+     */
+    std::vector<std::vector<LaurentMV>> alexanderMatrix() const;
+
+    /**
+     *  The multivariable Alexander polynomial: the gcd of the
+     *  (g-1) x (g-1) minors of alexanderMatrix(), where g is its number
+     *  of rows, normalised up to units +-t^v (see LaurentMV::normalise()).
+     *  The variables are as for alexanderMatrix().  For mu = 1 this is
+     *  the usual Alexander polynomial; for a link complement it is the
+     *  multivariable Alexander polynomial, in some basis of H_1.
+     *
+     *  Uses FLINT for determinants and gcds.
+     *
+     *  \exception FailedPrecondition H_1 is finite.
+     */
+    LaurentMV alexanderPolynomial() const;
 
     /**
      *  Generic routine for all string-response queries with enum input. 

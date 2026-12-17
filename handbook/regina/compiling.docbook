@@ -81,6 +81,17 @@
       <literal>gmpxx-devel</literal>.
      </para></listitem>
     </varlistentry>
+    <varlistentry>
+     <term>The FLINT library for number theory
+      (<firstterm>libflint</firstterm>, version 3 or later)</term>
+     <listitem><para>
+      Look for a package named
+      <literal>libflint-dev</literal> or
+      <literal>flint-devel</literal>.
+      &regina; uses this for multivariable polynomial arithmetic
+      (for example, multivariable Alexander polynomials).
+     </para></listitem>
+    </varlistentry>
    </variablelist>
   </para>
   <para>

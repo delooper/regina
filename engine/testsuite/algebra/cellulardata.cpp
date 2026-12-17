@@ -41,6 +41,7 @@
 #include "algebra/cellulardata-spin.h"
 #include "algebra/cellulardata.simpaut.h"
 #include "algebra/laurentideal.h"
+#include "algebra/laurentmv.h"
 #include "algebra/intersectionform.h"
 #include "algebra/markedabeliangroup.h"
 #include "maths/laurent.h"
@@ -49,6 +50,7 @@
 #include "triangulation/example3.h"
 #include "triangulation/example4.h"
 #include "link/examplelink.h"
+#include "link/link.h"
 #include "utilities/exception.h"
 
 #include "testhelper.h"
@@ -1914,4 +1916,242 @@ TEST(CellularDataTest, spinNonOrientable) {
     CellularData c(Example<4>::cp2());
     EXPECT_THROW(c.spinObstruction(std::vector<bool>(1)),
         regina::InvalidArgument);
+}
+
+// ---------------------------------------------------------------------
+// Multivariable Alexander polynomials.
+// ---------------------------------------------------------------------
+
+namespace {
+    using regina::LaurentMV;
+
+    LaurentMV mv(std::initializer_list<std::pair<std::vector<long>, long>>
+            terms, size_t n) {
+        LaurentMV ans(n);
+        for (const auto& [e, c] : terms)
+            ans.addTerm(e, Integer(c));
+        return ans;
+    }
+
+    LaurentMV fromLaurent(const Laurent<Integer>& p) {
+        LaurentMV ans(1);
+        if (! p.isZero())
+            for (long e = p.minExp(); e <= p.maxExp(); ++e)
+                ans.addTerm({ e }, p[e]);
+        return ans;
+    }
+
+    long det(const MatrixInt& m) {
+        // tiny integer determinant by cofactor expansion (size <= 3)
+        size_t n = m.rows();
+        if (n == 1)
+            return m.entry(0, 0).longValue();
+        long ans = 0;
+        for (size_t j = 0; j < n; ++j) {
+            MatrixInt minor(n - 1, n - 1);
+            for (size_t r = 1; r < n; ++r)
+                for (size_t c = 0, cc = 0; c < n; ++c)
+                    if (c != j)
+                        minor.entry(r - 1, cc++) = m.entry(r, c);
+            long t = m.entry(0, j).longValue() * det(minor);
+            ans += (j % 2 ? -t : t);
+        }
+        return ans;
+    }
+
+    /**
+     * Is there a change of basis of Z^n (a unimodular integer matrix with
+     * entries in [-bound, bound]) taking a to b up to units?  The
+     * variables of alexanderPolynomial() are in an arbitrary basis of
+     * H_1 / torsion, so this is how we compare with known values.
+     */
+    bool equivalent(const LaurentMV& a, const LaurentMV& b, long bound) {
+        size_t n = a.countVariables();
+        if (n != b.countVariables())
+            return false;
+        if (a.countTerms() != b.countTerms())
+            return false;
+        size_t cells = n * n;
+        long base = 2 * bound + 1;
+        long total = 1;
+        for (size_t i = 0; i < cells; ++i)
+            total *= base;
+        MatrixInt m(n, n);
+        for (long code = 0; code < total; ++code) {
+            long x = code;
+            for (size_t i = 0; i < cells; ++i) {
+                m.entry(i / n, i % n) = (x % base) - bound;
+                x /= base;
+            }
+            long d = det(m);
+            if (d != 1 && d != -1)
+                continue;
+            if (a.substitute(m).equalUpToUnits(b))
+                return true;
+        }
+        return false;
+    }
+
+    Integer valueAtOne(const LaurentMV& p) {
+        Integer ans;
+        for (const auto& t : p.terms())
+            ans += t.second;
+        return ans;
+    }
+}
+
+TEST(CellularDataTest, laurentMV) {
+    LaurentMV a = mv({ { { 1, 0 }, 1 }, { { 0, 0 }, -1 } }, 2); // t1 - 1
+    LaurentMV b = mv({ { { 0, 1 }, 1 }, { { 0, 0 }, -1 } }, 2); // t2 - 1
+    LaurentMV ab = a * b;
+    EXPECT_EQ(ab.countTerms(), 4);
+    EXPECT_EQ(ab.str(), "t1t2 - t1 - t2 + 1");
+    EXPECT_TRUE((ab - ab).isZero());
+    LaurentMV shifted(ab);
+    shifted.shift({ -3, 2 }, -1);
+    EXPECT_TRUE(shifted.equalUpToUnits(ab));
+    EXPECT_FALSE(shifted == ab);
+    EXPECT_TRUE(ab.inverted().equalUpToUnits(ab));
+    EXPECT_TRUE(mv({ { { 2, -1 }, -1 } }, 2).isUnit());
+    EXPECT_FALSE(mv({ { { 2, -1 }, 2 } }, 2).isUnit());
+    // t1 -> t1 t2, t2 -> t2: (t1 - 1) becomes t1 t2 - 1.
+    MatrixInt m(2, 2);
+    m.entry(0, 0) = 1; m.entry(1, 0) = 1; m.entry(1, 1) = 1;
+    EXPECT_EQ(a.substitute(m),
+        mv({ { { 1, 1 }, 1 }, { { 0, 0 }, -1 } }, 2));
+    EXPECT_THROW(a + LaurentMV(3), regina::InvalidArgument);
+}
+
+TEST(CellularDataTest, alexanderPolynomialKnots) {
+    // mu = 1: agrees with the known values and with alexanderIdeal(0).
+    for (const auto& k : knots()) {
+        SCOPED_TRACE_CSTRING(k.name);
+        CellularData c(k.tri);
+        LaurentMV d = c.alexanderPolynomial();
+        EXPECT_EQ(d.countVariables(), 1);
+        EXPECT_TRUE(d.equalUpToUnits(fromLaurent(k.alexander)));
+        auto ideal = c.alexanderIdeal(0);
+        if (ideal.size() == 1)
+            EXPECT_TRUE(d.equalUpToUnits(fromLaurent(ideal.front())));
+        EXPECT_TRUE(d.inverted().equalUpToUnits(d));
+    }
+    for (const auto& [name, link] : std::vector<std::pair<const char*,
+            regina::Link>>{
+            { "trefoil", regina::ExampleLink::trefoil() },
+            { "figure eight", regina::ExampleLink::figureEight() },
+            { "T(2,5)", regina::ExampleLink::torus(2, 5) },
+            { "Conway", regina::ExampleLink::conway() } }) {
+        SCOPED_TRACE_CSTRING(name);
+        Triangulation<3> t = link.complement();
+        t.simplify();
+        LaurentMV d = CellularData(t).alexanderPolynomial();
+        LaurentMV expect(1);
+        auto a = link.alexander();
+        for (size_t i = 0; i <= a.degree(); ++i)
+            expect.addTerm({ long(i) }, a[i]);
+        EXPECT_TRUE(d.equalUpToUnits(expect));
+    }
+}
+
+TEST(CellularDataTest, alexanderPolynomialLinks) {
+    using regina::ExampleLink;
+    auto t1 = [](size_t n, size_t i) {
+        std::vector<long> e(n, 0);
+        e[i] = 1;
+        return e;
+    };
+    auto minusOne = [&](size_t n, size_t i) {
+        LaurentMV p(n);
+        p.addTerm(t1(n, i), 1);
+        p.addTerm(std::vector<long>(n, 0), -1);
+        return p;
+    };
+    LaurentMV one2 = mv({ { { 0, 0 }, 1 } }, 2);
+
+    struct Case {
+        const char* name;
+        regina::Link link;
+        LaurentMV expect;
+    };
+    std::vector<Case> cases {
+        { "Hopf", ExampleLink::hopf(), one2 },
+        { "Whitehead", ExampleLink::whitehead(),
+            minusOne(2, 0) * minusOne(2, 1) },
+        { "Borromean", ExampleLink::borromean(),
+            minusOne(3, 0) * minusOne(3, 1) * minusOne(3, 2) },
+        // T(2,2n): 1 + t1t2 + ... + (t1t2)^(n-1)
+        { "T(2,4)", ExampleLink::torus(2, 4),
+            mv({ { { 0, 0 }, 1 }, { { 1, 1 }, 1 } }, 2) },
+        { "T(2,6)", ExampleLink::torus(2, 6),
+            mv({ { { 0, 0 }, 1 }, { { 1, 1 }, 1 }, { { 2, 2 }, 1 } }, 2) },
+        // T(3,3): t1 t2 t3 - 1
+        { "T(3,3)", ExampleLink::torus(3, 3),
+            mv({ { { 1, 1, 1 }, 1 }, { { 0, 0, 0 }, -1 } }, 3) },
+    };
+    for (const auto& c : cases) {
+        SCOPED_TRACE_CSTRING(c.name);
+        Triangulation<3> t = c.link.complement();
+        t.simplify();
+        CellularData cd(t);
+        LaurentMV d = cd.alexanderPolynomial();
+        size_t mu = c.link.countComponents();
+        ASSERT_EQ(d.countVariables(), mu);
+        EXPECT_TRUE(equivalent(d, c.expect, mu == 2 ? 2 : 1)) << d.str();
+        // Symmetry.
+        EXPECT_TRUE(d.inverted().equalUpToUnits(d));
+        // Torres: Delta(1, ..., 1) is +-lk for two components and 0 for
+        // three or more (this is independent of the basis of H_1).
+        Integer v = valueAtOne(d);
+        if (mu == 2)
+            EXPECT_EQ(v.abs(), Integer(std::abs(c.link.linking())));
+        else
+            EXPECT_EQ(v, 0);
+
+        // Invariance under retriangulation (up to the choice of basis).
+        Triangulation<3> u(t);
+        u.subdivide();
+        u.simplify();
+        LaurentMV du = CellularData(u).alexanderPolynomial();
+        EXPECT_TRUE(equivalent(du, d, mu == 2 ? 2 : 1)) << du.str();
+    }
+}
+
+TEST(CellularDataTest, alexanderPolynomialOther) {
+    // Closed manifolds with b_1 > 0, and the 4-dimensional case.
+    LaurentMV d = CellularData(Example<3>::s2xs1()).alexanderPolynomial();
+    EXPECT_TRUE(d.isUnit());
+    d = CellularData(Example<3>::threeTorus()).alexanderPolynomial();
+    EXPECT_EQ(d.countVariables(), 3);
+    // H_1 finite: no Alexander polynomial.
+    EXPECT_THROW(CellularData(Example<3>::poincare()).alexanderPolynomial(),
+        regina::FailedPrecondition);
+    // Matrix shape: one row per dual 1-cell outside a spanning tree, one
+    // column per dual 2-cell.
+    for (const auto& t : { Example<3>::whitehead(), Example<3>::lst(3, 4),
+            Example<3>::handlebody(2), Example<3>::threeTorus() }) {
+        CellularData w(t);
+        auto m = w.alexanderMatrix();
+        const MatrixInt* d1 = w.integerChainComplex(
+            CellularData::ChainComplexLocator(1, CellularData::DUAL_coord));
+        const MatrixInt* d2 = w.integerChainComplex(
+            CellularData::ChainComplexLocator(2, CellularData::DUAL_coord));
+        EXPECT_EQ(m.size(), d1->columns() - (d1->rows() - 1));
+        if (! m.empty())
+            EXPECT_EQ(m[0].size(), d2->columns());
+    }
+    // 4-D: the spun trefoil has the same Alexander polynomial as the
+    // trefoil.
+    {
+        Triangulation<4> spun = Example<4>::spun(
+            regina::ExampleLink::trefoil());
+        spun.simplify();
+        EXPECT_TRUE(CellularData(spun).alexanderPolynomial().equalUpToUnits(
+            mv({ { { 2 }, 1 }, { { 1 }, -1 }, { { 0 }, 1 } }, 1)));
+    }
+    // Truncating the cusps changes the triangulation a lot, but not the
+    // manifold.
+    Triangulation<3> fig8 = Example<3>::figureEight();
+    LaurentMV a = CellularData(fig8).alexanderPolynomial();
+    fig8.truncateIdeal();
+    EXPECT_TRUE(CellularData(fig8).alexanderPolynomial().equalUpToUnits(a));
 }
