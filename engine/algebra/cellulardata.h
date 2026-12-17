@@ -142,52 +142,9 @@ namespace detail {
  *        SimpleList can have simple procedures, 
  *        BigList can have more multi-threaded and sophisticated procedures. 
  *
- * \todo  3) test suite stuff: 
- *        Move all the test routines out of the CellularData class and put 
- *        them in the test suite proper. 
- *        With the maximal tree code, add tests that will ensure there's the 
- *        appropriate number of edges of each type.  There's the entire tree, 
- *        then the boundary component trees, edge counts, etc.   Need some pi1 
- *        and group simplification tests.  Compute Alexander ideals of manifolds
- *        where H_1 = Z + Z_n and evaluate the polynomial at 1, etc.  
- *        Currently only DUAL-DUAL TLF, maybe add STD-STD as well. 
- *        Also put in flags in the code to add detailed checks if a compiler 
- *        flag triggered, but we want the detailed checks (like "are these 
- *        maps composable?") only then.
- *
- * \todo  4) Make sure all the maximal trees are copy-constructor safe.  I 
+ *  \todo  4) Make sure all the maximal trees are copy-constructor safe.  I 
  *        forget if the maximal trees and extra normal data has been made 
  *        copy-safe. 
- *
- * \todo  5) New coordinate systems to implement:
- *        MIX_BDRY_coord, MIX_REL_BDRY_coord, DUAL_BDRY_coord, 
- *        DUAL_REL_BDRY_coord and all the various maps.  This is required to 
- *        get at things like H^i M x H^j M --> H^{i+j} M cup products. 
- *        Not complete: Chain complex initialization. chain maps.  
- *        PD / intersection forms Note, current "mixed" chain complex does not 
- *        subdivide ideal boundary.  Is this an issue?  Also, this is needed 
- *        for (1) and (2).
- *
- * \todo  6) Implement circle packings for 2-manifold triangulations.  
- *        Presumably we'll put this straight into the 2-manifold triangulation 
- *        code.  Circle packings represented as the labelling function 
- *        R : vertices -> (0,\infty].  Code to find the circle packing, code
- *        to display it.  Should summarize the algorithm from Collins-Stephenson
- *        paper here. 
- *
- * \todo  7) Implement a manifold-descriptor class.  The idea is to use the 
- *        tools we have to give as accurate as possible a description of the
- *        manifold.  Rather than Ben's NManifold and NStandardManifold 
- *        routines this will be inaccurate if that's all it can do, and precise 
- *        if it can be precise.  For 3-manifold recognition we'll use the
- *        connect sum decomp from Ben's work, but then we'll split recognition 
- *        into various flavours: using pi1, using triangulation tech, using 
- *        SnapPea, and so on. 
- *
- * \todo  \optlong To minimize memory usage we should consider having homs, 
- *        bilinear forms, etc, not store their initialization data, instead 
- *        trusting it to the CellularData stack.
- *        This is a slow-but-ongoing process....  
  *
  * \todo \optlong We'll also eventually need maximal trees in the standard and 
  *        mixed 1-skeleton, to implement Farber-Levine pairings and Poincare 
