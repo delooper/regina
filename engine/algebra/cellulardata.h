@@ -142,12 +142,6 @@ namespace detail {
  *        SimpleList can have simple procedures, 
  *        BigList can have more multi-threaded and sophisticated procedures. 
  *
- * \todo  2) Complete collection of homology natural bilinear forms on a 
- *        manifold, spin structures. Derive chain complexes and maps from 
- *        sparsely stored internal data.  Do not store matrices for these.  
- *        We're still missing several coordinate systems for these (co)homology
- *        computations...
- *
  * \todo  3) test suite stuff: 
  *        Move all the test routines out of the CellularData class and put 
  *        them in the test suite proper. 
