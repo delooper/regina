@@ -792,6 +792,20 @@ private:
     mutable std::map< ChainComplexLocator,
         std::unique_ptr< Matrix< Laurent<Integer> > > > alexanderChainComplexes;
 
+    /**
+     * What alexanderMatrix() returns, with mu, the rank of H_1.  The
+     * matrix is empty if mu is zero.  Building it abelianises pi_1, which
+     * dominates the cost of every Alexander routine, so it is built once,
+     * by alexanderMatrixData(), and kept in alexanderMatrixCache.
+     */
+    struct AlexanderMatrixData {
+        size_t mu;
+        std::vector< std::vector< LaurentMV > > matrix;
+    };
+    // for alexanderMatrix(), alexanderPolynomial() and
+    // alexanderElementaryIdeal()
+    mutable std::unique_ptr< AlexanderMatrixData > alexanderMatrixCache;
+
     /** 
      * numStandardCells = number of cells in the standard CW decomposition in 
      *                      dimensions: 0, 1, 2, 3, (4).
@@ -1192,6 +1206,16 @@ private:
    template <int n>
    std::unique_ptr<BilinearForm> buildCupProduct(
        const Triangulation<n>& tri, const FormLocator& f_desc) const;
+
+   /**
+    * Returns mu and the Alexander matrix (see AlexanderMatrixData),
+    * building them on the first call and returning the cached copy after
+    * that.
+    *
+    * \exception ImpossibleScenario the maximal tree does not span the
+    * interior dual 1-skeleton.
+    */
+   const AlexanderMatrixData& alexanderMatrixData() const;
 
 public:
 
@@ -1679,6 +1703,11 @@ public:
      *  each dual 2-cell.  It presents the Alexander module of the pair
      *  H_1(X~, p~).
      *
+     *  Nearly all the cost is in abelianising pi_1, so the matrix is
+     *  built on the first call to this routine, alexanderPolynomial() or
+     *  alexanderElementaryIdeal(), and kept; later calls on the same
+     *  object reuse it.
+     *
      *  \exception FailedPrecondition H_1 is finite.
      */
     std::vector<std::vector<LaurentMV>> alexanderMatrix() const;
@@ -1774,6 +1803,9 @@ inline CellularData::CellularData(const CellularData& g) :
         groupPresentations(detail::cloneMap(g.groupPresentations)),
         homGroupPresentations(detail::cloneMap(g.homGroupPresentations)),
         alexanderChainComplexes(detail::cloneMap(g.alexanderChainComplexes)),
+        alexanderMatrixCache(g.alexanderMatrixCache ?
+            std::make_unique<AlexanderMatrixData>(*g.alexanderMatrixCache) :
+            nullptr),
         nicIx(g.nicIx), icIx(g.icIx), dcIx(g.dcIx), bcIx(g.bcIx), rIx(g.rIx),
         mbIx(g.mbIx), mrIx(g.mrIx),
         genCC(detail::cloneMap(g.genCC)), genCM(detail::cloneMap(g.genCM)),

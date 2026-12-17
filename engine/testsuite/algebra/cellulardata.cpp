@@ -2265,3 +2265,61 @@ TEST(CellularDataTest, alexanderElementaryIdealsMV) {
     EXPECT_THROW(CellularData(b).alexanderElementaryIdeal(1, tiny),
         regina::UnsolvedCase);
 }
+
+TEST(CellularDataTest, alexanderCaching) {
+    // The Alexander matrix is built once per object and kept.  Repeated
+    // calls, copies made before and after it is built, and a fresh object
+    // on the same triangulation must all agree.
+    using regina::ExampleLink;
+    using regina::LaurentIdealMV;
+    for (const auto& [name, link] : std::vector<std::pair<const char*,
+            regina::Link>> {
+            { "trefoil", ExampleLink::trefoil() },
+            { "Whitehead", ExampleLink::whitehead() },
+            { "Borromean", ExampleLink::borromean() } }) {
+        SCOPED_TRACE_CSTRING(name);
+        Triangulation<3> t = link.complement();
+        t.simplify();
+        CellularData fresh(t);
+        CellularData cd(t);
+        CellularData before(cd);           // copied with an empty cache
+        auto m = cd.alexanderMatrix();
+        CellularData after(cd);            // copied with a full cache
+        EXPECT_EQ(cd.alexanderMatrix(), m);
+        EXPECT_EQ(fresh.alexanderMatrix(), m);
+        EXPECT_EQ(before.alexanderMatrix(), m);
+        EXPECT_EQ(after.alexanderMatrix(), m);
+        LaurentMV delta = fresh.alexanderPolynomial();
+        EXPECT_EQ(cd.alexanderPolynomial(), delta);
+        EXPECT_EQ(cd.alexanderPolynomial(), delta);
+        EXPECT_EQ(before.alexanderPolynomial(), delta);
+        EXPECT_EQ(after.alexanderPolynomial(), delta);
+        for (size_t k = 0; k <= 2; ++k) {
+            LaurentIdealMV e = fresh.alexanderElementaryIdeal(k);
+            EXPECT_EQ(cd.alexanderElementaryIdeal(k), e) << k;
+            EXPECT_EQ(cd.alexanderElementaryIdeal(k), e) << k;
+            EXPECT_EQ(before.alexanderElementaryIdeal(k), e) << k;
+            EXPECT_EQ(after.alexanderElementaryIdeal(k), e) << k;
+        }
+        // The polynomial and ideal routines change their own copies of
+        // the matrix, never the cached one.
+        EXPECT_EQ(cd.alexanderMatrix(), m);
+        EXPECT_EQ(after.alexanderMatrix(), m);
+    }
+
+    // H_1 finite: every routine throws, every time, also on copies made
+    // before and after the first attempt.
+    CellularData p(Example<3>::poincare());
+    CellularData pBefore(p);
+    for (int i = 0; i < 2; ++i) {
+        EXPECT_THROW(p.alexanderMatrix(), regina::FailedPrecondition);
+        EXPECT_THROW(p.alexanderPolynomial(), regina::FailedPrecondition);
+        EXPECT_THROW(p.alexanderElementaryIdeal(1),
+            regina::FailedPrecondition);
+    }
+    CellularData pAfter(p);
+    EXPECT_THROW(pBefore.alexanderMatrix(), regina::FailedPrecondition);
+    EXPECT_THROW(pAfter.alexanderMatrix(), regina::FailedPrecondition);
+    EXPECT_THROW(pAfter.alexanderElementaryIdeal(1),
+        regina::FailedPrecondition);
+}

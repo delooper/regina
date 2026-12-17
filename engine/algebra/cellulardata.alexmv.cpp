@@ -299,13 +299,23 @@ void shiftToPolynomials(Mat& m, size_t n) {
 
 } // anonymous namespace
 
-std::vector<std::vector<LaurentMV>> CellularData::alexanderMatrix() const {
+const CellularData::AlexanderMatrixData& CellularData::alexanderMatrixData()
+        const {
+    if (alexanderMatrixCache)
+        return *alexanderMatrixCache;
+
+    // This abelianisation is nearly all the cost of the Alexander
+    // routines, which is why the result is cached.
     const GroupPresentation* pi1 = groupPresentation(
         GroupPresLocator(whole_manifold, 0));
     MarkedAbelianGroup pi1Ab(pi1->markedAbelianisation());
-    size_t mu = pi1Ab.rank();
-    if (mu == 0)
-        throw FailedPrecondition("alexanderMatrix(): H_1 is finite");
+    auto cache = std::make_unique<AlexanderMatrixData>();
+    cache->mu = pi1Ab.rank();
+    if (cache->mu == 0) {
+        alexanderMatrixCache = std::move(cache);
+        return *alexanderMatrixCache;
+    }
+    size_t mu = cache->mu;
     size_t ifc = pi1Ab.countInvariantFactors();
 
     // The dual 1-cells in the maximal tree, in DUAL_coord indexing.
@@ -355,16 +365,21 @@ std::vector<std::vector<LaurentMV>> CellularData::alexanderMatrix() const {
             e[i] = snf[ifc + i].safeValue<long>();
         ans[rowOf(data.cellNo)][idx.entry(0)].addTerm(e, Integer(data.sig));
     }
-    return ans;
+    cache->matrix = std::move(ans);
+    alexanderMatrixCache = std::move(cache);
+    return *alexanderMatrixCache;
+}
+
+std::vector<std::vector<LaurentMV>> CellularData::alexanderMatrix() const {
+    const AlexanderMatrixData& cache = alexanderMatrixData();
+    if (cache.mu == 0)
+        throw FailedPrecondition("alexanderMatrix(): H_1 is finite");
+    return cache.matrix;
 }
 
 LaurentMV CellularData::alexanderPolynomial() const {
     Mat m = alexanderMatrix();
-    size_t mu = m.empty() ? groupPresentation(GroupPresLocator(
-        whole_manifold, 0))->markedAbelianisation().rank() :
-        m[0].empty() ? groupPresentation(GroupPresLocator(
-        whole_manifold, 0))->markedAbelianisation().rank() :
-        m[0][0].countVariables();
+    size_t mu = alexanderMatrixData().mu;
 
     eliminateUnits(m);
     size_t g = m.size();
@@ -452,8 +467,7 @@ bool nextCombination(std::vector<size_t>& c, size_t n) {
 LaurentIdealMV CellularData::alexanderElementaryIdeal(size_t k,
         const GroebnerOptions& options) const {
     Mat m = alexanderMatrix();
-    size_t mu = groupPresentation(GroupPresLocator(whole_manifold, 0))->
-        markedAbelianisation().rank();
+    size_t mu = alexanderMatrixData().mu;
     LaurentIdealMV unit(mu, { LaurentMV(LaurentMV::Exponent(mu, 0),
         Integer(1)) });
 
