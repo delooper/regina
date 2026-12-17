@@ -29,7 +29,11 @@
  **************************************************************************/
 
 #include <array>
+#include <cmath>
 #include <limits>
+#include <random>
+#include <tuple>
+#include <vector>
 #include "concepts/core.h"
 #include "maths/integer.h"
 #include "utilities/stringutils.h"
@@ -2998,6 +3002,108 @@ TYPED_TEST(IntegerTest, gcdLcm) {
     a.gcdWith(b);
     EXPECT_EQ(a, 3);
 #endif
+}
+
+TYPED_TEST(IntegerTest, gcdWithCoeffsNative) {
+    // gcdWithCoeffs() works with native longs when both arguments are
+    // native and neither is LONG_MIN, and with GMP otherwise.  Both ways
+    // must give the same gcd and coefficients, and the native way must
+    // keep everything native.
+    auto check = [](long a, long b) {
+        SCOPED_TRACE_NUMERIC(a);
+        SCOPED_TRACE_NUMERIC(b);
+
+        TypeParam x(a), y(b);
+        const auto [d, u, v] = x.gcdWithCoeffs(y);
+        if (a != LONG_MIN && b != LONG_MIN) {
+            EXPECT_TRUE(x.isNative());
+            EXPECT_TRUE(y.isNative());
+            EXPECT_TRUE(d.isNative());
+            EXPECT_TRUE(u.isNative());
+            EXPECT_TRUE(v.isNative());
+        }
+
+        // The same computation through GMP, with either or both arguments
+        // stored as GMP integers.
+        for (int large = 1; large < 4; ++large) {
+            TypeParam x2(a), y2(b);
+            if (large & 1)
+                x2.makeLarge();
+            if (large & 2)
+                y2.makeLarge();
+            EXPECT_EQ(x2.gcdWithCoeffs(y2), std::make_tuple(d, u, v));
+        }
+
+        // The variant with reference arguments.
+        TypeParam u2(5), v2(7);
+        u2.makeLarge();
+        EXPECT_EQ(TypeParam(a).gcdWithCoeffs(TypeParam(b), u2, v2), d);
+        EXPECT_EQ(u2, u);
+        EXPECT_EQ(v2, v);
+
+        // The documented conditions on u and v.
+        if (a != 0 && b != 0) {
+            EXPECT_GT(d, 0);
+            EXPECT_EQ(u * x + v * y, d);
+            EXPECT_LT(-x.abs(), d * v * y.sign()); // -|a|/d < v sign(b)
+            EXPECT_LE(v * y.sign(), 0);
+            EXPECT_GE(u * x.sign(), 1);
+            EXPECT_LE(d * u * x.sign(), y.abs()); // u sign(a) <= |b|/d
+        }
+    };
+
+    // Everything small.
+    for (long a = -40; a <= 40; ++a)
+        for (long b = -40; b <= 40; ++b)
+            check(a, b);
+
+    // Extreme values, which test the native code for overflow when run
+    // under UBSan.  These include the three largest Fibonacci numbers
+    // that fit into a long, since consecutive Fibonacci numbers are the
+    // slowest case for Euclid's algorithm.
+    std::vector<long> extreme { 0, 1, 2, 3, 6,
+        LONG_MAX, LONG_MAX - 1, LONG_MAX / 2, LONG_MAX / 2 + 1,
+        LONG_MAX / 2 + 2, LONG_MAX / 3, LONG_MIN + 1, LONG_MIN + 2,
+        static_cast<long>(std::sqrt(static_cast<double>(LONG_MAX))) };
+    {
+        long f0 = 0, f1 = 1, f2 = 1;
+        while (f2 <= LONG_MAX - f1) {
+            f0 = f1;
+            f1 = f2;
+            f2 = f0 + f1;
+        }
+        extreme.push_back(f0);
+        extreme.push_back(f1);
+        extreme.push_back(f2);
+
+        size_t n = extreme.size();
+        for (size_t i = 0; i < n; ++i)
+            extreme.push_back(-extreme[i]);
+        extreme.push_back(LONG_MIN);
+    }
+    for (long a : extreme)
+        for (long b : extreme)
+            check(a, b);
+
+    // Random values of all sizes, often with a common factor.
+    constexpr int maxBits = std::numeric_limits<long>::digits - 1;
+    std::mt19937_64 rng(20261217);
+    auto randomLong = [&rng](int bits) -> long {
+        // A random value in [0, 2^bits), where bits <= maxBits.
+        return bits == 0 ? 0 : static_cast<long>(rng() >> (64 - bits));
+    };
+    for (int i = 0; i < 20000; ++i) {
+        int factorBits = static_cast<int>(rng() % (maxBits / 2 + 1));
+        long factor = randomLong(factorBits) | 1;
+        int room = maxBits - factorBits;
+        long a = factor * randomLong(static_cast<int>(rng() % (room + 1)));
+        long b = factor * randomLong(static_cast<int>(rng() % (room + 1)));
+        if (rng() & 1)
+            a = -a;
+        if (rng() & 1)
+            b = -b;
+        check(a, b);
+    }
 }
 
 TYPED_TEST(IntegerTest, raiseToPower) {

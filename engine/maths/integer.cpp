@@ -639,17 +639,32 @@ void IntegerBase<withInfinity>::lcmWith(const IntegerBase& other) {
 template <bool withInfinity>
 IntegerBase<withInfinity> IntegerBase<withInfinity>::gcdWithCoeffs(
         const IntegerBase& other, IntegerBase& u, IntegerBase& v) const {
-    // TODO: Implement properly for native types.
+    if (rep_ == REP_NATIVE && other.rep_ == REP_NATIVE &&
+            d_.native_ != LONG_MIN && other.d_.native_ != LONG_MIN) {
+        // Both integers are native, and neither is LONG_MIN (which the
+        // native routine cannot negate).
+        //
+        // The native regina::gcdWithCoeffs() normalises u and v by the
+        // same conditions as this routine, including the zero cases.
+        // These conditions determine u and v uniquely, so the results
+        // are the same as the GMP code below would give.  Everything
+        // fits into a long, since the gcd and both coefficients are at
+        // most max(|this|, |other|) in absolute value, and the native
+        // routine never overflows on arguments in the range ±LONG_MAX.
+        auto [d, uNative, vNative] = regina::gcdWithCoeffs(
+            d_.native_, other.d_.native_);
+        u = uNative;
+        v = vNative;
+        return d;
+    }
+
+    // At least one argument is a GMP integer or is LONG_MIN.  Use GMP.
+    // TODO: This converts both arguments to GMP form, even though they
+    // are const.  It would be cleaner to work with temporaries.
     const_cast<IntegerBase&>(*this).makeLarge();
     const_cast<IntegerBase&>(other).makeLarge();
     u.makeLarge();
     v.makeLarge();
-
-    // TODO: Fix for natives:
-    // regina::gcdWithCoeffs(d_.native_, other.d_.native_,
-    //     u.d_.native_, v.d_.native_);
-    // TODO: Escalate to GMP if anyone is equal to MINLONG.
-    // Otherwise smalls are fine, but check gmpWithCoeffs() for overflow.
 
     // Check for zero arguments.
     if (isZero()) {
