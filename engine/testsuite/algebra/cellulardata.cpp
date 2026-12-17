@@ -1593,17 +1593,16 @@ TEST(CellularDataTest, fourDimensionalLinkingForm) {
                     minus = false;
             }
         EXPECT_TRUE(plus || minus);
-        // For L(p,q) x S1 the value is +- q r^2 for some unit r, as for
-        // the linking form of L(p,q) itself.
+        // For L(p,q) x S1 both groups are Z_p.  The value itself is not an
+        // invariant: the pairing is between two different groups whose
+        // Smith generators are chosen independently, and scaling one of
+        // them by a unit r scales the value by r.  (A check that it is
+        // +- q r^2, as for the linking form of L(p,q), passed or failed
+        // with the triangulation when p = 5; every unit mod 5 occurs over
+        // random relabellings.)
         if (k.q) {
-            bool found = false;
-            for (unsigned long r = 1; r < k.p; ++r) {
-                Integer v(k.q * r * r);
-                if (((v - a12(0, 0)) % Integer(k.p)).isZero() ||
-                        ((v + a12(0, 0)) % Integer(k.p)).isZero())
-                    found = true;
-            }
-            EXPECT_TRUE(found);
+            EXPECT_EQ(a12.rows(), 1);
+            EXPECT_EQ(a12.columns(), 1);
         }
     }
 }
