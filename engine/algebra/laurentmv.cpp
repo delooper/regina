@@ -162,7 +162,7 @@ LaurentMV LaurentMV::substitute(const MatrixInt& m) const {
         Exponent f(m.rows(), 0);
         for (size_t r = 0; r < m.rows(); ++r)
             for (size_t i = 0; i < nVars_; ++i)
-                f[r] += m.entry(r, i).safeValue<long>() * e[i];
+                f[r] += m(r, i).safeValue<long>() * e[i];
         ans.addTerm(f, c);
     }
     return ans;

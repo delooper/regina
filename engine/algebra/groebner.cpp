@@ -29,6 +29,8 @@
  **************************************************************************/
 
 #include <algorithm>
+#include <type_traits>
+#include <utility>
 
 #include <algorithm>
 #include <sstream>
@@ -41,13 +43,29 @@ namespace {
 
 using Exp = std::vector<long>;
 
-struct Term {
-    Exp e;
-    Integer c;
-};
+/**
+ * A polynomial in n variables: its non-zero terms, sorted by decreasing
+ * monomial.  The exponents are stored contiguously, n per term, so that
+ * building a polynomial costs one allocation rather than one per term.
+ */
+struct Poly {
+    std::vector<long> e;
+    std::vector<Integer> c;
 
-// A polynomial: its non-zero terms, sorted by decreasing monomial.
-using Poly = std::vector<Term>;
+    size_t size() const { return c.size(); }
+    bool empty() const { return c.empty(); }
+    const long* exp(size_t i, size_t n) const { return e.data() + i * n; }
+    const long* lead() const { return e.data(); }
+    const Integer& lc() const { return c.front(); }
+    void clear() {
+        e.clear();
+        c.clear();
+    }
+    void push(const long* x, size_t n, Integer coeff) {
+        e.insert(e.end(), x, x + n);
+        c.push_back(std::move(coeff));
+    }
+};
 
 /**
  * The monomial order: grevlex on the first `elim` variables, ties broken by
@@ -58,7 +76,8 @@ class Order {
         size_t n_;
         size_t elim_;
 
-        static int grevlex(const Exp& a, const Exp& b, size_t lo, size_t hi) {
+        static int grevlex(const long* a, const long* b, size_t lo,
+                size_t hi) {
             long da = 0, db = 0;
             for (size_t i = lo; i < hi; ++i) {
                 da += a[i];
@@ -77,7 +96,7 @@ class Order {
         size_t n() const { return n_; }
 
         // Returns 1, 0 or -1 according to whether a >, = or < b.
-        int cmp(const Exp& a, const Exp& b) const {
+        int cmp(const long* a, const long* b) const {
             if (elim_ > 0) {
                 int r = grevlex(a, b, 0, elim_);
                 if (r)
@@ -87,205 +106,273 @@ class Order {
         }
 };
 
-bool divides(const Exp& a, const Exp& b) {
-    for (size_t i = 0; i < a.size(); ++i)
+bool divides(const long* a, const long* b, size_t n) {
+    for (size_t i = 0; i < n; ++i)
         if (a[i] > b[i])
             return false;
     return true;
 }
 
-bool coprime(const Exp& a, const Exp& b) {
-    for (size_t i = 0; i < a.size(); ++i)
+bool coprime(const long* a, const long* b, size_t n) {
+    for (size_t i = 0; i < n; ++i)
         if (a[i] > 0 && b[i] > 0)
             return false;
     return true;
 }
 
-Exp lcmExp(const Exp& a, const Exp& b) {
-    Exp ans(a);
-    for (size_t i = 0; i < a.size(); ++i)
+Exp lcmExp(const long* a, const long* b, size_t n) {
+    Exp ans(a, a + n);
+    for (size_t i = 0; i < n; ++i)
         if (b[i] > ans[i])
             ans[i] = b[i];
     return ans;
 }
 
-Exp diffExp(const Exp& a, const Exp& b) {
-    Exp ans(a);
-    for (size_t i = 0; i < a.size(); ++i)
+Exp diffExp(const long* a, const long* b, size_t n) {
+    Exp ans(a, a + n);
+    for (size_t i = 0; i < n; ++i)
         ans[i] -= b[i];
     return ans;
 }
 
+/**
+ * Is lcm(a, b) equal to l?
+ */
+bool sameLcm(const long* a, const long* b, const Exp& l) {
+    for (size_t i = 0; i < l.size(); ++i)
+        if (std::max(a[i], b[i]) != l[i])
+            return false;
+    return true;
+}
+
+bool dividesCoeff(const Integer& a, const Integer& b) {
+    return (b % a).isZero();
+}
+
 Poly toPoly(const LaurentMV& f, const Order& ord) {
-    Poly ans;
-    ans.reserve(f.countTerms());
+    size_t n = ord.n();
+    std::vector<std::pair<const Exp*, const Integer*>> terms;
+    terms.reserve(f.countTerms());
     for (const auto& [e, c] : f.terms()) {
         for (long x : e)
             if (x < 0)
                 throw InvalidArgument("strongGroebnerBasis(): "
                     "a generator has a negative exponent");
-        ans.push_back({ e, c });
+        terms.emplace_back(&e, &c);
     }
-    std::sort(ans.begin(), ans.end(), [&ord](const Term& a, const Term& b) {
-        return ord.cmp(a.e, b.e) > 0;
+    std::sort(terms.begin(), terms.end(), [&ord](const auto& a,
+            const auto& b) {
+        return ord.cmp(a.first->data(), b.first->data()) > 0;
     });
+    Poly ans;
+    ans.e.reserve(n * terms.size());
+    ans.c.reserve(terms.size());
+    for (const auto& [e, c] : terms)
+        ans.push(e->data(), n, *c);
     return ans;
 }
 
 LaurentMV fromPoly(const Poly& p, size_t n) {
     LaurentMV ans(n);
-    for (const auto& t : p)
-        ans.addTerm(t.e, t.c);
+    for (size_t i = 0; i < p.size(); ++i)
+        ans.addTerm(Exp(p.exp(i, n), p.exp(i, n) + n), p.c[i]);
     return ans;
 }
 
 /**
- * Returns a*f*t^sf + b*g*t^sg.  Any of a, b may be zero.
+ * Sets out = a * t^sf * f[fStart..] + b * t^sg * g, where f[fStart..]
+ * means the terms of f from index fStart on.  Either of a, b may be zero.
+ *
+ * If f is passed as a non-const reference then its coefficients may be
+ * moved from: the caller must not use f afterwards (except to reassign it).
+ * In that case g must not be the same object as f unless b is zero.
  */
-Poly combine(const Integer& a, const Exp& sf, const Poly& f,
-        const Integer& b, const Exp& sg, const Poly& g, const Order& ord) {
-    Poly ans;
-    ans.reserve(f.size() + g.size());
-    auto shifted = [](const Exp& e, const Exp& s) {
-        Exp r(e);
-        for (size_t i = 0; i < r.size(); ++i)
-            r[i] += s[i];
-        return r;
-    };
-    size_t i = 0, j = 0;
+template <typename PolyRef>
+void combine(Poly& out, const Integer& a, const Exp& sf, PolyRef& f,
+        size_t fStart, const Integer& b, const Exp& sg, const Poly& g,
+        const Order& ord) {
+    constexpr bool consume = ! std::is_const_v<PolyRef>;
+    size_t n = ord.n();
+    out.clear();
     bool useF = ! a.isZero(), useG = ! b.isZero();
-    // The common case f - q t^s g: copy the terms of f unchanged.
+    size_t nf = (useF ? f.size() : fStart), ng = (useG ? g.size() : 0);
+    out.e.reserve(n * (nf - fStart + ng));
+    out.c.reserve(nf - fStart + ng);
+    // The common case f - q t^s g: the terms of f are copied unchanged.
     bool fIsCopy = (a == 1 &&
         std::all_of(sf.begin(), sf.end(), [](long x) { return x == 0; }));
-    size_t nf = (useF ? f.size() : 0), ng = (useG ? g.size() : 0);
+
+    Exp ef(n), eg(n);
+    auto loadF = [&](size_t i) {
+        const long* x = f.exp(i, n);
+        for (size_t k = 0; k < n; ++k)
+            ef[k] = x[k] + sf[k];
+    };
+    auto loadG = [&](size_t j) {
+        const long* x = g.exp(j, n);
+        for (size_t k = 0; k < n; ++k)
+            eg[k] = x[k] + sg[k];
+    };
+    size_t i = fStart, j = 0;
+    if (i < nf)
+        loadF(i);
+    if (j < ng)
+        loadG(j);
     while (i < nf || j < ng) {
-        if (j >= ng) {
-            if (fIsCopy)
-                ans.push_back(f[i]);
-            else
-                ans.push_back({ shifted(f[i].e, sf), a * f[i].c });
-            ++i;
-        } else if (i >= nf) {
-            ans.push_back({ shifted(g[j].e, sg), b * g[j].c });
-            ++j;
-        } else {
-            Exp ef = shifted(f[i].e, sf), eg = shifted(g[j].e, sg);
-            int r = ord.cmp(ef, eg);
-            if (r > 0) {
+        int r;
+        if (j >= ng)
+            r = 1;
+        else if (i >= nf)
+            r = -1;
+        else
+            r = ord.cmp(ef.data(), eg.data());
+        if (r > 0) {
+            if constexpr (consume) {
                 if (fIsCopy)
-                    ans.push_back(f[i]);
+                    out.push(ef.data(), n, std::move(f.c[i]));
                 else
-                    ans.push_back({ std::move(ef), a * f[i].c });
-                ++i;
-            } else if (r < 0) {
-                ans.push_back({ std::move(eg), b * g[j].c });
-                ++j;
-            } else {
-                Integer c = a * f[i].c + b * g[j].c;
-                if (! c.isZero())
-                    ans.push_back({ std::move(ef), std::move(c) });
-                ++i;
-                ++j;
-            }
+                    out.push(ef.data(), n, a * f.c[i]);
+            } else
+                out.push(ef.data(), n, fIsCopy ? f.c[i] : a * f.c[i]);
+            if (++i < nf)
+                loadF(i);
+        } else if (r < 0) {
+            out.push(eg.data(), n, b * g.c[j]);
+            if (++j < ng)
+                loadG(j);
+        } else {
+            Integer x = b * g.c[j];
+            if (fIsCopy)
+                x += f.c[i];
+            else
+                x += a * f.c[i];
+            if (! x.isZero())
+                out.push(ef.data(), n, std::move(x));
+            if (++i < nf)
+                loadF(i);
+            if (++j < ng)
+                loadG(j);
         }
     }
-    return ans;
 }
 
 /**
- * f -= q * t^s * g.
+ * f -= q * t^s * g, using scratch as the work space.
  */
-void subtractMultiple(Poly& f, const Integer& q, const Exp& s, const Poly& g,
-        const Order& ord) {
-    Exp zero(ord.n(), 0);
-    Integer minusQ = -q;
-    f = combine(Integer(1), zero, f, minusQ, s, g, ord);
+void subtractMultiple(Poly& f, const Integer& q, const Exp& s,
+        const Poly& g, const Order& ord, Poly& scratch) {
+    static thread_local Exp zero;
+    zero.assign(ord.n(), 0);
+    combine(scratch, Integer(1), zero, f, 0, -q, s, g, ord);
+    std::swap(f, scratch);
 }
 
 /**
- * Strong top-reduction: while some basis element g has lm(g) | lm(f) and
+ * The working state of a Gröbner basis computation: every element ever
+ * added, and the indices of those still in the basis (the reducers).
+ * See buchberger() for how elements leave the basis.
+ */
+struct Basis {
+    std::vector<Poly> G;
+    std::vector<size_t> reducers;
+};
+
+/**
+ * Strong top-reduction: while some reducer g has lm(g) | lm(f) and
  * lc(g) | lc(f), cancel the leading term of f.
  */
-void topReduce(Poly& f, const std::vector<Poly>& G, const Order& ord) {
+void topReduce(Poly& f, const Basis& B, const Order& ord, Poly& scratch) {
+    size_t n = ord.n();
     while (! f.empty()) {
-        bool reduced = false;
-        for (const Poly& g : G) {
-            if (divides(g.front().e, f.front().e) &&
-                    (f.front().c % g.front().c).isZero()) {
-                Integer q = f.front().c;
-                q.divByExact(g.front().c);
-                Exp s = diffExp(f.front().e, g.front().e);
-                subtractMultiple(f, q, s, g, ord);
-                reduced = true;
+        const Poly* by = nullptr;
+        for (size_t k : B.reducers) {
+            const Poly& g = B.G[k];
+            if (divides(g.lead(), f.lead(), n) &&
+                    dividesCoeff(g.lc(), f.lc())) {
+                by = &g;
                 break;
             }
         }
-        if (! reduced)
+        if (! by)
             return;
+        Integer q = f.lc();
+        q.divByExact(by->lc());
+        subtractMultiple(f, q, diffExp(f.lead(), by->lead(), n), *by,
+            ord, scratch);
     }
 }
 
 /**
  * The canonical reduction of every term of f, as described for
- * strongNormalForm().  Elements of G whose index is `skip` are ignored.
+ * strongNormalForm(): each coefficient is reduced modulo the smallest
+ * leading coefficient among the reducers whose leading monomial divides
+ * its monomial.  Reducer leading coefficients must be positive.
  */
-Poly fullReduce(Poly f, const std::vector<Poly>& G, const Order& ord,
-        size_t skip = static_cast<size_t>(-1)) {
-    Poly done;
-    while (! f.empty()) {
-        // Find the basis element with smallest |lc| whose lm divides lm(f).
+Poly fullReduce(Poly f, const std::vector<Poly>& G,
+        const std::vector<size_t>& reducers, const Order& ord) {
+    size_t n = ord.n();
+    Poly done, scratch;
+    static thread_local Exp zero;
+    zero.assign(n, 0);
+    // Terms f[0..start) have already been moved to done.
+    size_t start = 0;
+    while (start < f.size()) {
+        const long* lead = f.exp(start, n);
         const Poly* best = nullptr;
-        for (size_t k = 0; k < G.size(); ++k) {
-            if (k == skip)
-                continue;
-            if (divides(G[k].front().e, f.front().e) &&
-                    (! best || G[k].front().c.abs() < best->front().c.abs()))
-                best = &G[k];
+        for (size_t k : reducers) {
+            const Poly& g = G[k];
+            if (divides(g.lead(), lead, n) &&
+                    (! best || g.lc() < best->lc()))
+                best = &g;
         }
         if (best) {
-            Integer d = best->front().c; // positive for basis elements
-            Integer q = f.front().c.divisionAlg(d).first;
+            Integer q = f.c[start].divisionAlg(best->lc()).first;
             if (! q.isZero()) {
-                Exp s = diffExp(f.front().e, best->front().e);
-                subtractMultiple(f, q, s, *best, ord);
+                combine(scratch, Integer(1), zero, f, start, -q,
+                    diffExp(lead, best->lead(), n), *best, ord);
+                std::swap(f, scratch);
+                start = 0;
                 continue;
             }
         }
-        done.push_back(std::move(f.front()));
-        f.erase(f.begin());
+        // The leading term is finished.
+        done.push(lead, n, std::move(f.c[start]));
+        ++start;
     }
     return done;
 }
 
 void makeLeadPositive(Poly& f) {
-    if (! f.empty() && f.front().c.sign() < 0)
-        for (auto& t : f)
-            t.c.negate();
+    if (! f.empty() && f.lc().sign() < 0)
+        for (auto& x : f.c)
+            x.negate();
 }
 
 Poly sPoly(const Poly& f, const Poly& g, const Order& ord) {
-    const Integer& a = f.front().c;
-    const Integer& b = g.front().c;
-    Exp l = lcmExp(f.front().e, g.front().e);
+    size_t n = ord.n();
+    const Integer& a = f.lc();
+    const Integer& b = g.lc();
+    Exp l = lcmExp(f.lead(), g.lead(), n);
     Integer m = a.lcm(b);
     Integer cf = m;
     cf.divByExact(a);
     Integer cg = m;
     cg.divByExact(b);
-    return combine(cf, diffExp(l, f.front().e), f,
-        -cg, diffExp(l, g.front().e), g, ord);
+    Poly ans;
+    combine(ans, cf, diffExp(l.data(), f.lead(), n), f, 0,
+        -cg, diffExp(l.data(), g.lead(), n), g, ord);
+    return ans;
 }
 
 Poly gPoly(const Poly& f, const Poly& g, const Order& ord) {
+    size_t n = ord.n();
     Integer u, v;
-    f.front().c.gcdWithCoeffs(g.front().c, u, v);
-    Exp l = lcmExp(f.front().e, g.front().e);
-    return combine(u, diffExp(l, f.front().e), f,
-        v, diffExp(l, g.front().e), g, ord);
-}
-
-bool dividesCoeff(const Integer& a, const Integer& b) {
-    return (b % a).isZero();
+    f.lc().gcdWithCoeffs(g.lc(), u, v);
+    Exp l = lcmExp(f.lead(), g.lead(), n);
+    Poly ans;
+    combine(ans, u, diffExp(l.data(), f.lead(), n), f, 0,
+        v, diffExp(l.data(), g.lead(), n), g, ord);
+    return ans;
 }
 
 /**
@@ -294,121 +381,233 @@ bool dividesCoeff(const Integer& a, const Integer& b) {
  */
 std::vector<Poly> buchberger(std::vector<Poly> input, const Order& ord,
         const GroebnerOptions& opt) {
-    std::vector<Poly> G;
+    size_t n = ord.n();
+    Basis B;
+    std::vector<Poly>& G = B.G;
+    Poly scratch;
+
     struct Pair {
-        size_t i, j;
+        size_t i, j; // i < j
         Exp lcm;
     };
     // A heap of pairs, smallest lcm on top (the normal strategy); ties
     // are broken by index so that the computation is deterministic.
     std::vector<Pair> pairs;
     auto later = [&ord](const Pair& x, const Pair& y) {
-        int r = ord.cmp(x.lcm, y.lcm);
+        int r = ord.cmp(x.lcm.data(), y.lcm.data());
         if (r)
             return r > 0;
         if (x.j != y.j)
             return x.j > y.j;
         return x.i > y.i;
     };
-
-    auto addElement = [&](Poly h) {
-        makeLeadPositive(h);
-        size_t k = G.size();
-        for (size_t i = 0; i < k; ++i) {
-            pairs.push_back({ i, k, lcmExp(G[i].front().e, h.front().e) });
-            std::push_heap(pairs.begin(), pairs.end(), later);
-        }
-        G.push_back(std::move(h));
+    // pending[j][i] for i < j: is the pair {i, j} still in the heap?
+    std::vector<std::vector<char>> pending;
+    auto isPending = [&pending](size_t i, size_t j) {
+        return (i < j ? pending[j][i] : pending[i][j]) != 0;
     };
 
-    for (auto& f : input) {
-        topReduce(f, G, ord);
-        if (! f.empty())
-            addElement(std::move(f));
-    }
+    // Elements are never removed from G, so that indices stay valid, but
+    // an element can die: see addElement().
+    std::vector<char> alive;
+    // Elements of the ideal waiting to be reduced and added.
+    std::vector<Poly> work;
+
+    // Adds h, which must be top-irreducible by the live elements.  Any
+    // live element whose leading term h strongly divides is replaced by
+    // its top-reduction, which goes onto the work list; its pairs are
+    // dropped.  This is Aichinger's soft reduction, which may be
+    // interleaved with adding S-polynomials (arXiv:2406.06994, Alg 7.7
+    // and Thm 7.8).
+    auto addElement = [&](Poly h) {
+        size_t k = G.size();
+        std::vector<size_t> victims;
+        // The slow mode (no pruning) keeps every element, for testing.
+        if (opt.prune) {
+            auto displaced = [&](size_t r) {
+                if (divides(h.lead(), G[r].lead(), n) &&
+                        dividesCoeff(h.lc(), G[r].lc())) {
+                    victims.push_back(r);
+                    return true;
+                }
+                return false;
+            };
+            B.reducers.erase(std::remove_if(B.reducers.begin(),
+                B.reducers.end(), displaced), B.reducers.end());
+        }
+        for (size_t v : victims)
+            alive[v] = 0;
+
+        pending.emplace_back(k, 0);
+        for (size_t i : B.reducers) {
+            pending[k][i] = 1;
+            pairs.push_back({ i, k, lcmExp(G[i].lead(), h.lead(), n) });
+            std::push_heap(pairs.begin(), pairs.end(), later);
+        }
+        B.reducers.push_back(k);
+        alive.push_back(1);
+        G.push_back(std::move(h));
+
+        for (size_t v : victims)
+            work.push_back(std::move(G[v]));
+    };
+
+    // Reduces f and, if it is non-zero, adds it (and then anything that
+    // adding it displaces).  Reducing the tail keeps coefficients small
+    // and does not change the leading term.
+    auto addReduced = [&](Poly f) {
+        work.push_back(std::move(f));
+        while (! work.empty()) {
+            Poly h = std::move(work.back());
+            work.pop_back();
+            topReduce(h, B, ord, scratch);
+            if (h.empty())
+                continue;
+            makeLeadPositive(h);
+            Poly tail;
+            static thread_local Exp zero;
+            zero.assign(n, 0);
+            combine(tail, Integer(1), zero, h, 1, Integer(0), zero, h, ord);
+            tail = fullReduce(std::move(tail), G, B.reducers, ord);
+            h.e.resize(n);
+            h.c.resize(1);
+            h.e.insert(h.e.end(), tail.e.begin(), tail.e.end());
+            for (auto& x : tail.c)
+                h.c.push_back(std::move(x));
+            addElement(std::move(h));
+        }
+    };
+
+    // Smaller leading terms first.
+    std::sort(input.begin(), input.end(), [&ord](const Poly& x,
+            const Poly& y) {
+        return ord.cmp(x.lead(), y.lead()) < 0;
+    });
+    for (auto& f : input)
+        addReduced(std::move(f));
 
     size_t processed = 0;
     while (! pairs.empty()) {
         std::pop_heap(pairs.begin(), pairs.end(), later);
         Pair p = std::move(pairs.back());
         pairs.pop_back();
+        pending[p.j][p.i] = 0;
+        if (! (alive[p.i] && alive[p.j]))
+            continue;
 
+        // Order the pair so that |c1| <= |c2|.
+        size_t i1 = p.i, i2 = p.j;
+        if (G[i1].lc() > G[i2].lc())
+            std::swap(i1, i2);
+        const Integer& c1 = G[i1].lc();
+        const Integer& c2 = G[i2].lc();
+        bool sCase = dividesCoeff(c1, c2);
+
+        std::vector<Poly> todo;
+        if (opt.prune) {
+            // Aichinger, Thm 5.5.
+            if (coprime(G[i1].lead(), G[i2].lead(), n) &&
+                    (c1 == 1 || c2 == 1))
+                continue;
+            if (opt.chainCriteria) {
+                // Lichtblau, Thms 12 and 13: a third element f3 whose
+                // leading monomial divides the lcm, with a coefficient
+                // condition, and whose pairs with both are done.
+                bool skip = false;
+                Integer g = (sCase ? c1 : c1.gcd(c2));
+                for (size_t k : B.reducers) {
+                    if (k == i1 || k == i2)
+                        continue;
+                    if (! divides(G[k].lead(), p.lcm.data(), n))
+                        continue;
+                    // Either both other pairs are done, or both have
+                    // strictly smaller lcm (so they come first in the
+                    // induction on the lcm).
+                    if ((isPending(k, i1) || isPending(k, i2)) &&
+                            (sameLcm(G[k].lead(), G[i1].lead(), p.lcm) ||
+                             sameLcm(G[k].lead(), G[i2].lead(), p.lcm)))
+                        continue;
+                    const Integer& c3 = G[k].lc();
+                    if (sCase)
+                        skip = dividesCoeff(c3, c1) ||
+                            (dividesCoeff(c1, c3) && dividesCoeff(c3, c2));
+                    else
+                        skip = dividesCoeff(c3, g);
+                    if (skip)
+                        break;
+                }
+                if (skip)
+                    continue;
+            }
+            if (sCase)
+                todo.push_back(sPoly(G[i1], G[i2], ord));
+            else
+                todo.push_back(gPoly(G[i1], G[i2], ord));
+        } else {
+            todo.push_back(sPoly(G[i1], G[i2], ord));
+            todo.push_back(gPoly(G[i1], G[i2], ord));
+        }
+        // Only pairs that survive the criteria count towards the limit.
         if (opt.maxPairs && ++processed > opt.maxPairs)
             throw UnsolvedCase("strongGroebnerBasis(): the pair limit "
                 "was reached");
-
-        const Integer& a = G[p.i].front().c;
-        const Integer& b = G[p.j].front().c;
-        std::vector<Poly> todo;
-        if (opt.prune) {
-            if (coprime(G[p.i].front().e, G[p.j].front().e) &&
-                    (a.abs() == 1 || b.abs() == 1))
-                continue; // Aichinger, Thm 5.5
-            if (dividesCoeff(a, b) || dividesCoeff(b, a))
-                todo.push_back(sPoly(G[p.i], G[p.j], ord));
-            else
-                todo.push_back(gPoly(G[p.i], G[p.j], ord));
-        } else {
-            todo.push_back(sPoly(G[p.i], G[p.j], ord));
-            todo.push_back(gPoly(G[p.i], G[p.j], ord));
-        }
-        for (Poly& h : todo) {
-            topReduce(h, G, ord);
-            if (! h.empty()) {
-                // Reducing the tail keeps coefficients small; it does not
-                // change the leading term.
-                makeLeadPositive(h);
-                Poly tail(h.begin() + 1, h.end());
-                tail = fullReduce(std::move(tail), G, ord);
-                h.resize(1);
-                for (auto& t : tail)
-                    h.push_back(std::move(t));
-                addElement(std::move(h));
-            }
-        }
+        for (Poly& h : todo)
+            addReduced(std::move(h));
     }
-    return G;
+    std::vector<Poly> ans;
+    for (size_t k : B.reducers)
+        ans.push_back(std::move(G[k]));
+    return ans;
 }
 
 /**
  * Turns a strong Gröbner basis into the reduced one.
  */
 std::vector<Poly> reduceBasis(std::vector<Poly> G, const Order& ord) {
+    size_t n = ord.n();
     for (auto& g : G)
         makeLeadPositive(g);
     // Sort by increasing leading monomial, then increasing lc.
     std::sort(G.begin(), G.end(), [&ord](const Poly& x, const Poly& y) {
-        int r = ord.cmp(x.front().e, y.front().e);
+        int r = ord.cmp(x.lead(), y.lead());
         if (r)
             return r < 0;
-        return x.front().c < y.front().c;
+        return x.lc() < y.lc();
     });
     // Minimalise: drop g if an earlier kept element strongly divides it.
+    // A later element can strongly divide an earlier one only if they
+    // have the same leading monomial, and the sort by lc handles that.
     std::vector<Poly> M;
     for (auto& g : G) {
         bool redundant = false;
         for (const auto& h : M)
-            if (divides(h.front().e, g.front().e) &&
-                    dividesCoeff(h.front().c, g.front().c)) {
+            if (divides(h.lead(), g.lead(), n) &&
+                    dividesCoeff(h.lc(), g.lc())) {
                 redundant = true;
                 break;
             }
         if (! redundant)
             M.push_back(std::move(g));
     }
-    // A later element can strongly divide an earlier one only if they
-    // have the same leading monomial; the sort by lc already handles
-    // that.  Now reduce the tails.
+    std::vector<size_t> all(M.size());
+    for (size_t k = 0; k < M.size(); ++k)
+        all[k] = k;
+    // Reduce the tails.
     std::vector<Poly> ans;
     ans.reserve(M.size());
+    static thread_local Exp zero;
+    zero.assign(n, 0);
     for (size_t k = 0; k < M.size(); ++k) {
-        Poly tail(M[k].begin() + 1, M[k].end());
-        Poly red = fullReduce(std::move(tail), M, ord);
+        Poly tail;
+        // M[k] is still needed as a reducer, so it must not be consumed.
+        combine(tail, Integer(1), zero, std::as_const(M[k]), 1, Integer(0), zero,
+            M[k], ord);
+        Poly red = fullReduce(std::move(tail), M, all, ord);
         Poly g;
-        g.reserve(red.size() + 1);
-        g.push_back(M[k].front());
-        for (auto& t : red)
-            g.push_back(std::move(t));
+        g.push(M[k].lead(), n, M[k].lc());
+        g.e.insert(g.e.end(), red.e.begin(), red.e.end());
+        for (auto& x : red.c)
+            g.c.push_back(std::move(x));
         ans.push_back(std::move(g));
     }
     return ans;
@@ -459,27 +658,32 @@ LaurentMV strongNormalForm(const LaurentMV& f,
             makeLeadPositive(G.back());
         }
     }
-    return fromPoly(fullReduce(toPoly(f, ord), G, ord), n);
+    std::vector<size_t> all(G.size());
+    for (size_t k = 0; k < G.size(); ++k)
+        all[k] = k;
+    return fromPoly(fullReduce(toPoly(f, ord), G, all, ord), n);
 }
 
 bool isStrongGroebnerBasis(const std::vector<LaurentMV>& basis,
         size_t eliminate) {
     size_t n = commonVariables(basis);
     Order ord(n, std::min(eliminate, n));
-    std::vector<Poly> G;
+    Basis B;
     for (const auto& g : basis)
         if (! g.isZero()) {
-            G.push_back(toPoly(g, ord));
-            makeLeadPositive(G.back());
+            B.G.push_back(toPoly(g, ord));
+            makeLeadPositive(B.G.back());
+            B.reducers.push_back(B.G.size() - 1);
         }
-    for (size_t j = 0; j < G.size(); ++j)
+    Poly scratch;
+    for (size_t j = 0; j < B.G.size(); ++j)
         for (size_t i = 0; i < j; ++i) {
-            Poly s = sPoly(G[i], G[j], ord);
-            topReduce(s, G, ord);
+            Poly s = sPoly(B.G[i], B.G[j], ord);
+            topReduce(s, B, ord, scratch);
             if (! s.empty())
                 return false;
-            Poly h = gPoly(G[i], G[j], ord);
-            topReduce(h, G, ord);
+            Poly h = gPoly(B.G[i], B.G[j], ord);
+            topReduce(h, B, ord, scratch);
             if (! h.empty())
                 return false;
         }

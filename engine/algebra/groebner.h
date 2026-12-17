@@ -63,7 +63,19 @@ struct GroebnerOptions {
      */
     bool prune = true;
     /**
-     * If non-zero, give up (throwing UnsolvedCase) after this many pairs.
+     * When pruning, also skip a pair {f1, f2} if some third element f3
+     * has a leading monomial dividing lcm(lm(f1), lm(f2)), the pairs
+     * {f1, f3} and {f2, f3} have already been dealt with, and the leading
+     * coefficients (with |c1| <= |c2|) satisfy c3 | c1 | c2 or
+     * c1 | c3 | c2 when c1 | c2 (Lichtblau, Thm 12), or c3 | gcd(c1, c2)
+     * otherwise (Lichtblau, Thm 13).  These are Buchberger's chain
+     * criterion adapted to the integers; see also Eder-Pfister-Popescu,
+     * Lemmas 15-16.  Ignored if prune is false.
+     */
+    bool chainCriteria = true;
+    /**
+     * If non-zero, give up (throwing UnsolvedCase) after reducing this
+     * many pairs.  Pairs discarded by the pruning rules do not count.
      */
     size_t maxPairs = 0;
 };

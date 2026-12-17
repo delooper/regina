@@ -217,6 +217,10 @@ TEST(GroebnerTest, singularFixtures) {
         EXPECT_EQ(leads(G), leads(sing));
         for (const auto& s : sing)
             EXPECT_TRUE(regina::strongNormalForm(s, G).isZero());
+        // Without the chain criteria, the same answer.
+        GroebnerOptions noChain;
+        noChain.chainCriteria = false;
+        EXPECT_EQ(regina::strongGroebnerBasis(gens, 0, noChain), G);
         // Without pruning, the same answer.
         try {
             EXPECT_EQ(regina::strongGroebnerBasis(gens, 0, slow), G);
@@ -275,4 +279,23 @@ TEST(GroebnerTest, laurentIdeals) {
     EXPECT_EQ(Z.str(), "(0)");
     EXPECT_TRUE(I.contains(Z));
     EXPECT_FALSE(Z.contains(I));
+}
+
+TEST(GroebnerTest, hardIdeal) {
+    // A random ideal that took the first implementation more than 10^5
+    // pairs.  Singular's basis is {N, z - a, y - b, x - c} with
+    // N = 3302847639535; ours reduces the constants modulo N.
+    std::vector<LaurentMV> gens = parseAll({ "1 0 0 0;3 1 2 2;-3 2 1 0;",
+        "6 2 0 0;9 2 2 2;", "2 1 0 2;9 1 0 0;-3 2 1 2;",
+        "4 1 1 2;-4 2 0 1;-6 2 2 0;" }, 3);
+    std::vector<LaurentMV> sing = parseAll({ "3302847639535 0 0 0;",
+        "1 0 0 1;-1183883400014 0 0 0;", "1 0 1 0;-1564469008311 0 0 0;",
+        "1 1 0 0;-1472419116117 0 0 0;" }, 3);
+    GroebnerOptions opt;
+    opt.maxPairs = 5000;
+    auto G = regina::strongGroebnerBasis(gens, 0, opt);
+    EXPECT_EQ(G, regina::strongGroebnerBasis(sing));
+    EXPECT_EQ(G, parseAll({ "3302847639535 0 0 0;",
+        "1 0 0 1; 2118964239521 0 0 0;", "1 0 1 0; 1738378631224 0 0 0;",
+        "1 1 0 0; 1830428523418 0 0 0;" }, 3));
 }
