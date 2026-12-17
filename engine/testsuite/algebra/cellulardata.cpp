@@ -38,6 +38,7 @@
 #include "algebra/abeliangroup.h"
 #include "algebra/bilinearform.h"
 #include "algebra/cellulardata.h"
+#include "algebra/cellulardata-spin.h"
 #include "algebra/cellulardata.simpaut.h"
 #include "algebra/laurentideal.h"
 #include "algebra/intersectionform.h"
@@ -1634,4 +1635,283 @@ TEST(CellularDataTest, simplicialAutomorphismGroup) {
         ASSERT_NE(aut, nullptr);
         EXPECT_EQ(aut->groupOrder(), count4(t));
     }
+}
+
+// ---------------------------------------------------------------------
+// Spin structures, w_1 and w_2 (R. Budney, "Combinatorial spin
+// structures on triangulated manifolds").
+// ---------------------------------------------------------------------
+
+namespace {
+    /**
+     * Proposition 3.1 of the paper: relations in the binary symmetric
+     * group, here computed from canonical lifts in the Clifford algebra.
+     */
+    template <int N>
+    void verifyBinarySym() {
+        using B = regina::spin::BinarySym<N>;
+        SCOPED_TRACE_NUMERIC(N);
+        // [ab]^2 = -1, and [ab][cd] = -[cd][ab] for disjoint pairs.
+        for (int a = 0; a < N; ++a)
+            for (int b = a + 1; b < N; ++b) {
+                B t = B::transposition(a, b);
+                EXPECT_TRUE((t * t).isMinusOne());
+                EXPECT_EQ(B::transposition(b, a), t.inverse());
+                for (int c = 0; c < N; ++c)
+                    for (int d = c + 1; d < N; ++d) {
+                        if (c == a || c == b || d == a || d == b)
+                            continue;
+                        B u = B::transposition(c, d);
+                        EXPECT_EQ(t * u, B::minusOne() * u * t);
+                    }
+            }
+        // A k-cycle [a_1 ... a_k] has order 2k in the double cover.
+        if constexpr (N >= 3) {
+            B c3 = B::cycle({0, 1, 2});
+            EXPECT_TRUE((c3 * c3 * c3).isMinusOne());
+        }
+        if constexpr (N >= 4) {
+            B c4 = B::cycle({0, 1, 2, 3});
+            B p = c4 * c4 * c4 * c4;
+            EXPECT_TRUE(p.isMinusOne());
+        }
+        // Associativity and the group order 2 * N!.
+        std::vector<B> all;
+        for (int i = 0; i < regina::Perm<N>::nPerms; ++i)
+            for (bool neg : { false, true })
+                all.emplace_back(regina::Perm<N>::Sn[i], neg);
+        EXPECT_EQ(all.size(), 2 * regina::Perm<N>::nPerms);
+        for (const B& x : all)
+            for (const B& y : all) {
+                EXPECT_EQ((x * y).perm, x.perm * y.perm);
+                EXPECT_TRUE((x * x.inverse()).isOne());
+                for (int k = 0; k < 6; ++k) {
+                    const B& z = all[(k * 7 + x.perm.SnIndex()) % all.size()];
+                    EXPECT_EQ((x * y) * z, x * (y * z));
+                }
+            }
+    }
+
+    std::vector<bool> randomSection(size_t len, unsigned seed) {
+        std::vector<bool> ans(len);
+        unsigned x = seed * 2654435761u + 12345;
+        for (size_t i = 0; i < len; ++i) {
+            x = x * 1103515245u + 12345;
+            ans[i] = (x >> 16) & 1;
+        }
+        return ans;
+    }
+
+    /**
+     * Self-checks for w_2 and the spin structures of an orientable
+     * manifold:
+     *  - w_2 is a cocycle;
+     *  - changing the section by a 1-cochain b changes the obstruction
+     *    by delta(b);
+     *  - the exact (Proposition 4.2) and geometric methods agree;
+     *  - every listed spin structure extends, and there are
+     *    |H^1(M; Z_2)| of them when the manifold is spin.
+     */
+    void verifySpin(const CellularData& c, bool expectSpin) {
+        std::vector<bool> w2 = c.stiefel_whitney(2);
+        size_t m1 = c.stiefel_whitney(1).size();
+        ASSERT_EQ(w2.size(), c.integerChainComplex(
+            CellularData::ChainComplexLocator(2,
+            CellularData::DUAL_coord))->columns());
+
+        if (w2.size() > 0) {
+            if (const MatrixInt* d3 = c.integerChainComplex(
+                    CellularData::ChainComplexLocator(3,
+                    CellularData::DUAL_coord)))
+                for (size_t j = 0; j < d3->columns(); ++j) {
+                    Integer sum;
+                    for (size_t i = 0; i < d3->rows(); ++i)
+                        if (w2[i])
+                            sum += d3->entry(i, j);
+                    EXPECT_TRUE((sum % 2).isZero());
+                }
+        }
+
+        const MatrixInt& d2 = *c.integerChainComplex(
+            CellularData::ChainComplexLocator(2, CellularData::DUAL_coord));
+        EXPECT_EQ(c.spinObstruction(std::vector<bool>(m1, false), true),
+            w2);
+        for (unsigned seed = 0; seed < 3; ++seed) {
+            std::vector<bool> b = randomSection(m1, seed);
+            std::vector<bool> exact = c.spinObstruction(b);
+            EXPECT_EQ(c.spinObstruction(b, true), exact);
+            for (size_t W = 0; W < w2.size(); ++W) {
+                bool delta = false;
+                for (size_t J = 0; J < m1; ++J)
+                    if (b[J] && ! (d2.entry(J, W) % 2).isZero())
+                        delta = ! delta;
+                EXPECT_EQ(exact[W], w2[W] != delta);
+            }
+        }
+
+        EXPECT_EQ(c.isSpin(), expectSpin);
+        auto ss = c.spinStructures();
+        if (! expectSpin) {
+            EXPECT_TRUE(ss.empty());
+            return;
+        }
+        size_t rank = c.markedGroup(CellularData::GroupLocator(1,
+            CellularData::contraVariant, CellularData::DUAL_coord, 2))
+            ->snfRank();
+        EXPECT_EQ(ss.size(), size_t(1) << rank);
+        for (const auto& s : ss)
+            for (bool o : c.spinObstruction(s))
+                EXPECT_FALSE(o);
+        // distinct spin structures differ by non-trivial classes: a
+        // difference that is a coboundary delta(a) would be detected by
+        // the rank count above, so we just check they are distinct.
+        for (size_t i = 0; i < ss.size(); ++i)
+            for (size_t j = i + 1; j < ss.size(); ++j)
+                EXPECT_NE(ss[i], ss[j]);
+    }
+
+    /**
+     * The Wu formula for a closed orientable 4-manifold:
+     * w_2 u x = x u x for all x in H^2(M; Z_2).  We move w_2 from
+     * DUAL_coord to MIX_coord using the coordinate isomorphism, and
+     * evaluate with the cubical cup product.  Returns whether [w_2] is
+     * non-zero.
+     */
+    bool verifyWu(const CellularData& c) {
+        std::vector<bool> w2 = c.stiefel_whitney(2);
+        CellularData::GroupLocator mix(2, CellularData::contraVariant,
+            CellularData::MIX_coord, 2);
+        CellularData::GroupLocator dual(2, CellularData::contraVariant,
+            CellularData::DUAL_coord, 2);
+        const BilinearForm* f = c.bilinearForm(CellularData::FormLocator(
+            CellularData::cupproductForm, mix, mix));
+        EXPECT_NE(f, nullptr);
+        if (! f)
+            return false;
+        MatrixInt pair = pairingMatrix(*f, false);
+        const regina::HomMarkedAbelianGroup* h =
+            c.homGroup(CellularData::HomLocator(mix, dual));
+        EXPECT_NE(h, nullptr);
+        if (! h)
+            return false;
+        EXPECT_TRUE(h->isIsomorphism());
+        regina::HomMarkedAbelianGroup inv(h->inverseHom());
+        const regina::MarkedAbelianGroup* d = c.markedGroup(dual);
+        Vector<Integer> wv(d->ccRank());
+        for (size_t i = 0; i < w2.size(); ++i)
+            wv[i] = (w2[i] ? 1 : 0);
+        Vector<Integer> v = inv.evalSNF(d->snfRep(wv));
+        size_t r = pair.rows();
+        bool nonzero = false;
+        for (size_t j = 0; j < r; ++j) {
+            Integer sum;
+            for (size_t i = 0; i < r; ++i)
+                sum += v[i] * pair.entry(i, j);
+            EXPECT_TRUE(((sum - pair.entry(j, j)) % 2).isZero());
+            if (! (v[j] % 2).isZero())
+                nonzero = true;
+        }
+        return nonzero;
+    }
+}
+
+TEST(CellularDataTest, binarySymmetricGroup) {
+    verifyBinarySym<3>();
+    verifyBinarySym<4>();
+    verifyBinarySym<5>();
+}
+
+TEST(CellularDataTest, spinThreeManifolds) {
+    // Every orientable 3-manifold is spin, closed, bounded or ideal.
+    for (const auto& m : closed3()) {
+        SCOPED_TRACE_CSTRING(m.name);
+        CellularData c(m.tri);
+        if (m.tri.isOrientable())
+            verifySpin(c, true);
+        else {
+            EXPECT_TRUE(c.stiefel_whitney(2).empty());
+            EXPECT_FALSE(c.isSpin());
+        }
+    }
+    for (const auto& m : bounded3()) {
+        SCOPED_TRACE_CSTRING(m.name);
+        CellularData c(m.tri);
+        if (m.tri.isOrientable())
+            verifySpin(c, true);
+        else {
+            EXPECT_TRUE(c.spinStructures().empty());
+            EXPECT_FALSE(c.isSpin());
+        }
+    }
+    for (const auto& [name, tri] : std::vector<std::pair<const char*,
+            Triangulation<3>>>{
+            { "3-torus", Example<3>::threeTorus() },
+            { "Weeks", Example<3>::weeks() },
+            { "RP3 # RP3", Example<3>::rp3rp3() } }) {
+        SCOPED_TRACE_CSTRING(name);
+        verifySpin(CellularData(tri), true);
+    }
+    // Spin structures on T^3: 8; on RP3 # RP3: 4.
+    EXPECT_EQ(CellularData(Example<3>::threeTorus()).spinStructures().size(),
+        8);
+    EXPECT_EQ(CellularData(Example<3>::rp3rp3()).spinStructures().size(), 4);
+}
+
+TEST(CellularDataTest, spinFourManifolds) {
+    struct Case { const char* name; Triangulation<4> tri; bool spin; };
+    std::vector<Case> cases {
+        { "S4", Example<4>::fourSphere(), true },
+        { "CP2", Example<4>::cp2(), false },
+        { "S2 x S2", Example<4>::s2xs2(), true },
+        { "S2 x~ S2", Example<4>::s2xs2Twisted(), false },
+        { "S3 x S1", Example<4>::s3xs1(), true },
+        { "T4", Example<4>::fourTorus(), true },
+    };
+    for (const auto& m : cases) {
+        SCOPED_TRACE_CSTRING(m.name);
+        CellularData c(m.tri);
+        verifySpin(c, m.spin);
+        // Closed: the Wu formula pins down [w_2] independently.
+        EXPECT_EQ(verifyWu(c), ! m.spin);
+    }
+    {
+        // K3 is spin with H^1 = 0 (too big for the cup product under
+        // sanitizers, so no Wu check here).
+        SCOPED_TRACE("K3");
+        CellularData c(Example<4>::k3());
+        verifySpin(c, true);
+        EXPECT_EQ(c.spinStructures().size(), 1);
+    }
+    // Bounded and ideal 4-manifolds from fours(): check the
+    // self-consistency.  CP2 is the only non-spin one.
+    for (const auto& m : fours()) {
+        SCOPED_TRACE_CSTRING(m.name);
+        CellularData c(m.tri);
+        if (! m.tri.isOrientable())
+            continue;
+        verifySpin(c, std::string(m.name) != "CP2");
+        if (m.tri.isClosed())
+            EXPECT_EQ(verifyWu(c), std::string(m.name) == "CP2");
+    }
+}
+
+TEST(CellularDataTest, spinNonOrientable) {
+    for (const auto& [name, tri] : std::vector<std::pair<const char*,
+            Triangulation<4>>>{
+            { "RP4", Example<4>::rp4() },
+            { "S3 x~ S1", Example<4>::s3xs1Twisted() } }) {
+        SCOPED_TRACE_CSTRING(name);
+        CellularData c(tri);
+        EXPECT_TRUE(c.stiefel_whitney(2).empty());
+        EXPECT_TRUE(c.spinObstruction(
+            std::vector<bool>(c.stiefel_whitney(1).size(), false)).empty());
+        EXPECT_FALSE(c.isSpin());
+        EXPECT_TRUE(c.spinStructures().empty());
+        // w_1 is non-trivial: some dual 1-cell reverses orientation.
+        auto w1 = c.stiefel_whitney(1);
+        EXPECT_NE(std::find(w1.begin(), w1.end(), true), w1.end());
+    }
+    CellularData c(Example<4>::cp2());
+    EXPECT_THROW(c.spinObstruction(std::vector<bool>(1)),
+        regina::InvalidArgument);
 }

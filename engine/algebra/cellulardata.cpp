@@ -1694,6 +1694,8 @@ bool CellularData::boolInfo( const BoolRequest &b_desc) const
 
 std::vector< bool > CellularData::stiefel_whitney( unsigned long i ) const
 {
+ if (i==2) // the canonical simplicial section's obstruction
+   return spinObstruction( std::vector<bool>( numDualCells[1], false ) );
  if (i!=1) return std::vector<bool>();
  std::vector<bool> retval; 
  retval.resize( cellCount( ChainComplexLocator( 1, DUAL_coord ) ) );

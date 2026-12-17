@@ -1198,6 +1198,12 @@ private:
    void fillNewCoordinateSystems();
    void fillDualWordles();
    template <int n>
+   std::vector<bool> spinObstructionGeometric(const Triangulation<n>& tri,
+       const std::vector<bool>& section) const;
+   template <int n>
+   std::vector<bool> spinObstructionCombinatorial(
+       const Triangulation<n>& tri, const std::vector<bool>& section) const;
+   template <int n>
    void fillDualWordles(const Triangulation<n>& tri);
    template <int n>
    void fillNewCoordinateSystems(const Triangulation<n>& tri);
@@ -1348,7 +1354,10 @@ public:
      * coefficients, in DUAL_coord: entry j is true when the cocycle is 
      * non-zero on the j-th dual cell.  At present only i==1 is implemented,
      * and for i==1 the entry is true when crossing the dual 1-cell
-     * reverses orientation. 
+     * reverses orientation.  For i==2 (orientable manifolds only; the
+     * result is empty otherwise) this is the obstruction cochain of the
+     * canonical simplicial section, on the dual 2-cells: see 
+     * spinObstruction(). 
      *
      * \apinotfinal We'll repackage this routine before CellularData is
      *  released.  I should also implement i==2 to give tests for the
@@ -1367,6 +1376,54 @@ public:
      *  released.
      */
     std::vector< bool > PI1_stiefel_whitney1() const;
+
+    /**
+     *  The obstruction to extending a simplicial section over the dual
+     *  2-skeleton, following R. Budney, "Combinatorial spin structures on
+     *  triangulated manifolds" (Proposition 4.2).
+     *
+     *  A simplicial section is an (n-1)-frame field over the dual 
+     *  1-skeleton; see cellulardata.spin.cpp for the canonical one used 
+     *  here.  The sections differ from the canonical one by one bit for 
+     *  each dual 1-cell (in DUAL_coord order), which flips the motion on
+     *  one half of that dual edge.
+     *
+     *  By default this evaluates the formula of Proposition 4.2 exactly,
+     *  in the binary symmetric group (with the condition for the
+     *  [a n n-1] correction read at the exit face F_i, i.e. using 
+     *  beta_2i; the paper prints beta_1i).  If geometric is true it
+     *  instead lifts the actual frame motions and dihedral rotations to
+     *  Spin(n+1) numerically.  The two agree; the second exists as an
+     *  independent check.
+     *
+     *  @param section one bit for each dual 1-cell.
+     *  @param geometric whether to use the numerical geometric method.
+     *  @return one bit for each dual 2-cell (in DUAL_coord order): true
+     *   when the section does not extend over that 2-cell.  For the 
+     *   canonical section (all bits false) this is a cocycle representing
+     *   the second Stiefel-Whitney class.  Empty if the manifold is not
+     *   orientable.
+     *  @throws InvalidArgument if section has the wrong length.
+     */
+    std::vector<bool> spinObstruction(const std::vector<bool>& section,
+        bool geometric = false) const;
+
+    /**
+     *  Whether the manifold is spin, i.e. orientable with w_2 = 0.
+     *  This does not list the spin structures.
+     */
+    bool isSpin() const;
+
+    /**
+     *  The spin structures on an orientable manifold, as simplicial
+     *  sections: each is one bit for each dual 1-cell (see 
+     *  spinObstruction()), and the sections listed extend over the dual
+     *  2-skeleton and represent distinct spin structures.  There are 
+     *  |H^1(M; Z_2)| of them if the manifold is spin, and none otherwise.
+     *
+     *  @throws InvalidArgument if H^1(M; Z_2) has rank more than 24.
+     */
+    std::vector< std::vector<bool> > spinStructures() const;
 
     /**
      * Determine if the torsion linking form is hyperbolic.  Returns true if 

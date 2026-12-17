@@ -8,6 +8,7 @@ SET ( FILES
   cellulardata.cup.cpp
   cellulardata.init.bdry.cpp
   cellulardata.init.cover.cpp
+  cellulardata.spin.cpp
   cellulardata.init.cc.cpp
   cellulardata.init.hom.cpp
   cellulardata.init.indexing.cpp
