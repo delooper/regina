@@ -3,9 +3,11 @@
 # Files to compile
 SET ( FILES
   abeliangroup.cpp
+  cellulardata.cpp
   grouppresentation.cpp
   homgrouppresentation.cpp
   intersectionform.cpp
+  laurentmv.cpp
   markedabeliangroup.cpp
   pyalgebra.cpp
   torsionlinkingform.cpp

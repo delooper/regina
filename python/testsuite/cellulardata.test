@@ -1,0 +1,105 @@
+# Regina - A Normal Surface Theory Calculator
+# Python Test Suite Component
+#
+# Copyright (c) 2015-2026, Ben Burton
+# For further details contact Ben Burton (bab@debian.org).
+#
+# Tests CellularData: homology, fundamental groups, covers and Alexander
+# invariants.
+#
+# This file is a single component of Regina's Python test suite.  To run
+# the Python test suite, move to the main python directory in the source
+# tree and run "make test ARGS=-V".
+#
+# This program is free software: you can redistribute it and/or
+# modify it under the terms of the GNU General Public License as
+# published by the Free Software Foundation, either version 3 of the
+# License, or (at your option) any later version.
+#
+# As an exception, when this program is distributed through (i) the
+# App Store by Apple Inc.; (ii) the Mac App Store by Apple Inc.; or
+# (iii) Google Play by Google Inc., then that store may impose any
+# digital rights management, device limits and/or redistribution
+# restrictions that are required by its terms of service.
+#
+# This program is distributed in the hope that it will be useful, but
+# WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+# General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+
+CD = CellularData
+
+def h(c, k, hcs):
+    return c.unmarkedGroup(CD.GroupLocator(k, CD.coVariant, hcs, 0))
+
+# Homology in the three main coordinate systems.
+lens = CellularData(Example3.lens(8, 3))
+for hcs in [CD.STD_coord, CD.DUAL_coord, CD.MIX_coord]:
+    print(hcs, [h(lens, k, hcs).str() for k in range(4)])
+
+print('Euler characteristic:', lens.eulerChar())
+print('Poincare polynomial:', lens.poincarePolynomial())
+print('Chain complexes verified:', lens.chainComplexesVerified())
+print('Coordinate isomorphisms verified:',
+    lens.coordinateIsomorphismsVerified())
+print('Pi1 verified:', lens.pi1CoordinateIsomorphismsVerified())
+
+# Fundamental groups.
+dual = CD.GroupPresLocator(CD.DUAL_coord)
+p = lens.groupPresentation(dual)
+print('Pi1 abelianised:', p.abelianisation())
+print('Hurewicz map is an isomorphism:',
+    lens.hurewiczMap(dual).isIsomorphism())
+print('Locator:', dual)
+print('No boundary:', lens.groupPresentation(
+    CD.GroupPresLocator(CD.STD_BDRY_coord)))
+m = lens.homGroupPresentation(CD.HomGroupPresLocator(
+    CD.GroupPresLocator(CD.STD_coord), dual))
+print('STD -> DUAL map defined:', m is not None)
+
+# The universal cover of L(8,3) is S^3, via the regular representation
+# of Z_8 on the free generator of H_1.
+cover = lens.abelianCover(CD.MIX_coord, [8], [[1]])
+print('Cover components:', cover.components)
+print('Cover homology:', [g.unmarked().str() for g in cover.homology])
+print('Deck maps:', [len(d) for d in cover.deck])
+print('Deck generator on H_3 is the identity:',
+    cover.deck[3][0].isIdentity())
+
+# Covers from a permutation representation, and the lifted cells.
+fig8 = CellularData(Example3.figureEight())
+std = CD.GroupPresLocator(CD.STD_coord)
+print('Lifted boundary of the first 2-cell:',
+    len(fig8.liftedBoundary(std, 2, 0)))
+double = fig8.abelianCover(CD.STD_coord, [2], [[1]])
+print('Double cyclic cover of the figure eight:',
+    [g.unmarked().str() for g in double.homology])
+
+# Alexander invariants.
+d = fig8.alexanderPolynomial()
+print('Alexander polynomial:', d, ' variables:', d.countVariables())
+print('E_1:', fig8.alexanderElementaryIdeal(1))
+print('E_2 is the unit ideal:', fig8.alexanderElementaryIdeal(2).isUnit())
+opts = GroebnerOptions()
+opts.saturation = GroebnerOptions.Saturation.EachVariable
+print('E_1 again:', fig8.alexanderElementaryIdeal(1, opts))
+try:
+    lens.alexanderPolynomial()
+    print('No exception')
+except regina.FailedPrecondition:
+    print('FailedPrecondition, as expected')
+
+# Orientation and spin.
+rp2s1 = CellularData(Example3.rp2xs1())
+print('w1 on pi1 of RP2 x S1:', rp2s1.pi1StiefelWhitney1(dual))
+print('L(8,3) is spin:', lens.isSpin(), ' spin structures:',
+    len(lens.spinStructures()))
+print('Linking form:', lens.torsionLinkingForm())
+
+# Four-manifolds.
+cp2 = CellularData(Example4.cp2())
+print('CP2 H_2:', h(cp2, 2, CD.DUAL_coord), ' signature:', cp2.signature())

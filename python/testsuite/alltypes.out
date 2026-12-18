@@ -42,6 +42,7 @@ BoundaryComponent5 : class -> EqualityType.ByReference
 BoundaryComponent6 : class -> EqualityType.ByReference
 BoundaryComponent7 : class -> EqualityType.ByReference
 BoundaryComponent8 : class -> EqualityType.ByReference
+CellularData : class -> EqualityType.ByReference
 Census : class -> EqualityType.NeverInstantiated
 CensusCollection3 : class -> EqualityType.NeverInstantiated
 CensusCollectionLink : class -> EqualityType.NeverInstantiated
@@ -220,6 +221,7 @@ GraphConstraint : enum
 GraphLoop : class -> EqualityType.ByValue
 GraphPair : class -> EqualityType.ByValue
 GraphTriple : class -> EqualityType.ByValue
+GroebnerOptions : class -> EqualityType.ByReference
 GroupExpression : class -> EqualityType.ByValue
 GroupExpressionTerm : class -> EqualityType.ByValue
 GroupPresentation : class -> EqualityType.ByValue
@@ -320,6 +322,8 @@ Laurent3 : class -> EqualityType.ByValue
 LaurentCoefficient : class -> EqualityType.ByValue
 LaurentCoefficient2 : class -> EqualityType.ByValue
 LaurentCoefficient3 : class -> EqualityType.ByValue
+LaurentIdealMV : class -> EqualityType.ByValue
+LaurentMV : class -> EqualityType.ByValue
 LayeredChain : class -> EqualityType.ByValue
 LayeredChainPair : class -> EqualityType.ByValue
 LayeredLensSpace : class -> EqualityType.ByValue

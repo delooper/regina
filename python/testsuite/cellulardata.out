@@ -1,0 +1,28 @@
+homology_coordinate_system.STD_coord ['Z', 'Z_8', '0', 'Z']
+homology_coordinate_system.DUAL_coord ['Z', 'Z_8', '0', 'Z']
+homology_coordinate_system.MIX_coord ['Z', 'Z_8', '0', 'Z']
+Euler characteristic: 0
+Poincare polynomial: x^3 + 1
+Chain complexes verified: True
+Coordinate isomorphisms verified: True
+Pi1 verified: True
+Pi1 abelianised: Z_8
+Hurewicz map is an isomorphism: True
+Locator: Dual Pi1.
+No boundary: None
+STD -> DUAL map defined: True
+Cover components: 1
+Cover homology: ['Z', '0', '0', 'Z']
+Deck maps: [1, 1, 1, 1]
+Deck generator on H_3 is the identity: True
+Lifted boundary of the first 2-cell: 6
+Double cyclic cover of the figure eight: ['Z', 'Z + Z_5', '0', '0']
+Alexander polynomial: t^2 - 3t + 1  variables: 1
+E_1: (t^2 - 3t + 1)
+E_2 is the unit ideal: True
+E_1 again: (t^2 - 3t + 1)
+FailedPrecondition, as expected
+w1 on pi1 of RP2 x S1: [False, True, False, True]
+L(8,3) is spin: True  spin structures: 2
+Linking form: Torsion linking form: ranks 2(0 0 1), sigma 5 1 inf, Legendre no odd p-torsion
+CP2 H_2: Z  signature: 1
