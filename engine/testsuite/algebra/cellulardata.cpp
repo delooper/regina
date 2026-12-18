@@ -34,6 +34,7 @@
 #include <map>
 #include <numeric>
 #include <sstream>
+#include <type_traits>
 
 #include "algebra/abeliangroup.h"
 #include "algebra/bilinearform.h"
@@ -496,6 +497,31 @@ TEST(CellularDataTest, alexanderWrongRank) {
         CellularData::ChainComplexLocator(1, CellularData::DUAL_coord)),
         nullptr);
     EXPECT_THROW({ c.alexanderIdeal(); }, regina::FailedPrecondition);
+}
+
+TEST(CellularDataTest, emptyTriangulation) {
+    // The constructor used to crash on empty input.
+    using CD = CellularData;
+    auto check = [](const auto& tri) {
+        constexpr int n = std::remove_cvref_t<decltype(tri)>::dimension;
+        CD c(tri);
+        for (int h = CD::first_coord; h < CD::last_implemented_coord; ++h)
+            for (unsigned long k = 0; k <= n; ++k) {
+                const auto* g = c.unmarkedGroup(CD::GroupLocator(k,
+                    CD::coVariant, CD::homology_coordinate_system(h), 0));
+                if (g)
+                    EXPECT_TRUE(g->isTrivial());
+            }
+        EXPECT_TRUE(c.chainComplexesVerified());
+        EXPECT_TRUE(c.chainMapsVerified());
+        EXPECT_TRUE(c.coordinateIsomorphismsVerified());
+        EXPECT_TRUE(c.homologyLESVerified());
+        EXPECT_TRUE(c.pi1CoordinateIsomorphismsVerified());
+        CD copy(c);
+        EXPECT_TRUE(copy.chainComplexesVerified());
+    };
+    check(Triangulation<3>());
+    check(Triangulation<4>());
 }
 
 TEST(CellularDataTest, invalidPresentationRequests) {

@@ -391,6 +391,8 @@ void CellularData::buildExtraNormalData()
 void CellularData::buildMaximalTree()
 {
  if ( maxTreeStd.size() != 0 ) return; // don't bother calling the routine twice
+ // The empty triangulation has no dual 0-cells to grow a tree from.
+ if ( (tri3 && tri3->isEmpty()) || (tri4 && tri4->isEmpty()) ) return;
  // Iterate: walk through dual 1-skeleton until we hit an (ideal) boundary 
  // component we haven't hit before.  During the iteration we keep track of 
  // several things. Priority to building (ideal) boundary max tree ahead of 

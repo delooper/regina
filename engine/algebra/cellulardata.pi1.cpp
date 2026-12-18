@@ -2041,6 +2041,9 @@ namespace {
 }
 
 bool CellularData::pi1CoordinateIsomorphismsVerified() const {
+    // The empty manifold has no base point and so no presentations to check.
+    if (tri3 ? tri3->isEmpty() : tri4->isEmpty())
+        return true;
     bool connected = (tri3 ? tri3->isConnected() : tri4->isConnected());
     bool ideal = (tri3 ? tri3->isIdeal() : tri4->isIdeal());
 
