@@ -3,6 +3,7 @@
 # Files to compile
 SET ( FILES
   abeliangroup.cpp
+  bilinearform.cpp
   cellulardata.cpp
   grouppresentation.cpp
   homgrouppresentation.cpp
@@ -10,6 +11,7 @@ SET ( FILES
   laurentmv.cpp
   markedabeliangroup.cpp
   pyalgebra.cpp
+  simplicialautgrp.cpp
   torsionlinkingform.cpp
   )
 

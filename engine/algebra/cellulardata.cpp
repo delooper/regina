@@ -1256,7 +1256,7 @@ std::vector< bool > CellularData::pi1StiefelWhitney1(
  const HomMarkedAbelianGroup* hur = hurewiczMap( g );
  if (!hur)
    throw InvalidArgument("pi1StiefelWhitney1(): the manifold must be "
-     "connected");
+     "non-empty and connected");
  // stiefel_whitney(1) is a cocycle on the dual 1-cells, so carry the
  // Hurewicz image of each generator over to DUAL_coord (through the
  // isomorphisms with MIX_coord), and evaluate it on a representing cycle.

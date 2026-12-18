@@ -576,7 +576,7 @@ CellularData::AbelianCover CellularData::abelianCover(
         hcs, 0));
     if (! l || ! hur || ! h1)
         throw InvalidArgument("abelianCover(): the manifold must be "
-            "connected");
+            "non-empty and connected");
     size_t r = invariants.size();
     for (auto x : invariants)
         if (x == 0)

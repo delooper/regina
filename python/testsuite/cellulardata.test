@@ -103,3 +103,34 @@ print('Linking form:', lens.torsionLinkingForm())
 # Four-manifolds.
 cp2 = CellularData(Example4.cp2())
 print('CP2 H_2:', h(cp2, 2, CD.DUAL_coord), ' signature:', cp2.signature())
+
+# The empty triangulation has no base point, so no fundamental group.
+empty = CellularData(Triangulation3())
+print('Empty pi1:', [empty.groupPresentation(CD.GroupPresLocator(x))
+    for x in [CD.STD_coord, CD.DUAL_coord, CD.MIX_coord]])
+
+# Bilinear forms: the intersection form of CP2 and a bilinear form built
+# by hand.
+loc = CD.FormLocator(CD.intersectionForm,
+    CD.GroupLocator(2, CD.coVariant, CD.DUAL_coord, 0),
+    CD.GroupLocator(2, CD.coVariant, CD.DUAL_coord, 0))
+f = cp2.bilinearForm(loc)
+print('CP2 intersection form: rank', f.rank(), ' signature',
+    f.zFormSignature(), ' type', f.zFormType(), ' symmetric',
+    f.isSymmetric())
+z = MarkedAbelianGroup(1, 0)
+g = BilinearForm(z, z, z, {(0, 0, 0): 3})
+print('Hand-built form:', g.reducedMap(), g.rank(), g.zFormSignature(),
+    g.isSymmetric())
+
+# Simplicial automorphisms.
+aut = lens.simplicialAutomorphismGroup()
+print('L(8,3) automorphisms:', aut.groupOrder(),
+    ' orientations:', aut.orientationAction())
+for m in aut.homologyAction(CD.GroupLocator(1, CD.coVariant, CD.STD_coord, 0)):
+    print('  on H_1:', m.isIsomorphism(), m.reducedMatrix())
+
+print('  fixed point sets:', [len(x) for x in aut.fixedPoints()])
+s1s2 = SimplicialAutGrp(Example3.s2xs1())
+print('S2 x S1:', s1s2.groupOrder(), ' on H_1:',
+    [m.str() for m in s1s2.homologyH1action()])

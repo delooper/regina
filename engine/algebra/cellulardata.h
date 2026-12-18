@@ -1811,7 +1811,8 @@ public:
      *  simplified, so that each generator is still a 1-cell.  The maps
      *  between these presentations are given by homGroupPresentation().
      *
-     *  The answer is null if the request makes no sense: a manifold that
+     *  The answer is null if the request makes no sense: an empty
+     *  triangulation (which has no base point), a manifold that
      *  is not connected, a boundary component that does not exist, a
      *  boundary coordinate system with no component index when there is
      *  more than one boundary component of that kind, a corner in the

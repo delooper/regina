@@ -313,7 +313,7 @@ const CellularData::AlexanderMatrixData& CellularData::alexanderMatrixData()
     const Lifts* L = lifts(loc);
     if (! P || ! L)
         throw FailedPrecondition("alexanderMatrix(): the manifold must be "
-            "connected");
+            "non-empty and connected");
     // This abelianisation is nearly all the cost of the Alexander
     // routines, which is why the result is cached.
     MarkedAbelianGroup pi1Ab(P->pres.markedAbelianisation());

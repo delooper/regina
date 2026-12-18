@@ -447,6 +447,28 @@ TEST(CellularDataTest, emptyTriangulation) {
         EXPECT_TRUE(c.coordinateIsomorphismsVerified());
         EXPECT_TRUE(c.homologyLESVerified());
         EXPECT_TRUE(c.pi1CoordinateIsomorphismsVerified());
+        // There is no base point, so every pi_1 request is null (or
+        // throws, for the routines that return values).
+        for (auto h : { CD::STD_coord, CD::DUAL_coord, CD::MIX_coord,
+                CD::STD_BDRY_coord, CD::DUAL_BDRY_coord,
+                CD::MIX_BDRY_coord }) {
+            CD::GroupPresLocator g(h);
+            EXPECT_EQ(c.groupPresentation(g), nullptr);
+            EXPECT_EQ(c.hurewiczMap(g), nullptr);
+            EXPECT_EQ(c.groupPresentation(CD::GroupPresLocator(h,
+                CD::whole_manifold, std::nullopt, CD::Corner(0, 0))),
+                nullptr);
+        }
+        EXPECT_EQ(c.homGroupPresentation(CD::HomGroupPresLocator(
+            CD::GroupPresLocator(CD::STD_coord),
+            CD::GroupPresLocator(CD::DUAL_coord))), nullptr);
+        EXPECT_THROW(c.liftedBoundary(CD::GroupPresLocator(CD::DUAL_coord),
+            1, 0), regina::InvalidArgument);
+        EXPECT_THROW(c.pi1StiefelWhitney1(
+            CD::GroupPresLocator(CD::DUAL_coord)), regina::InvalidArgument);
+        EXPECT_THROW(c.abelianCover(CD::DUAL_coord, {2}, {}),
+            regina::InvalidArgument);
+        EXPECT_THROW(c.alexanderMatrix(), regina::FailedPrecondition);
         CD copy(c);
         EXPECT_TRUE(copy.chainComplexesVerified());
     };
@@ -523,8 +545,7 @@ TEST(CellularDataTest, unimplementedIntersectionForms) {
 }
 
 TEST(CellularDataTest, simplicialAutomorphisms) {
-    // Mainly a memory-safety test for homologyAction(), which used to
-    // delete memory that it did not own.
+    // Mainly a memory-safety test for homologyAction().
     Triangulation<3> t = Example<3>::lens(5, 1);
     SimplicialAutGrp aut(t);
     unsigned long order = aut.groupOrder();
@@ -532,11 +553,8 @@ TEST(CellularDataTest, simplicialAutomorphisms) {
     auto maps = aut.homologyAction(CellularData::GroupLocator(1,
         CellularData::coVariant, CellularData::STD_coord, 0));
     EXPECT_EQ(maps.size(), order);
-    for (auto* m : maps) {
-        ASSERT_NE(m, nullptr);
-        EXPECT_TRUE(m->isIsomorphism());
-        delete m;
-    }
+    for (const auto& m : maps)
+        EXPECT_TRUE(m.isIsomorphism());
 }
 
 // ---------------------------------------------------------------------

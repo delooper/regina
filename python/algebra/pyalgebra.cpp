@@ -31,12 +31,14 @@
 namespace pybind11 { class module_; }
 
 void addAbelianGroup(pybind11::module_& m);
+void addBilinearForm(pybind11::module_& m);
 void addCellularData(pybind11::module_& m);
 void addGroupPresentation(pybind11::module_& m);
 void addHomGroupPresentation(pybind11::module_& m);
 void addMarkedAbelianGroup(pybind11::module_& m);
 void addIntersectionForm(pybind11::module_& m);
 void addLaurentMV(pybind11::module_& m);
+void addSimplicialAutGrp(pybind11::module_& m);
 void addTorsionLinkingForm(pybind11::module_& m);
 
 void addAlgebraClasses(pybind11::module_& m) {
@@ -47,6 +49,8 @@ void addAlgebraClasses(pybind11::module_& m) {
     addIntersectionForm(m);
     addTorsionLinkingForm(m);
     addLaurentMV(m);
+    addBilinearForm(m);
     addCellularData(m);
+    addSimplicialAutGrp(m);
 }
 

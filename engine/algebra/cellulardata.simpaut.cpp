@@ -80,9 +80,9 @@ std::vector< int > SimplicialAutGrp::orientationAction() const
 }
 
 
-std::vector<MatrixInt*> SimplicialAutGrp::homologyH1action() const
+std::vector<MatrixInt> SimplicialAutGrp::homologyH1action() const
 {
- std::vector<MatrixInt*> retval;
+ std::vector<MatrixInt> retval;
  std::unique_ptr<CellularData> cDat( tri3 ?
    std::make_unique<CellularData>(*tri3) :
    std::make_unique<CellularData>(*tri4) );
@@ -91,8 +91,8 @@ std::vector<MatrixInt*> SimplicialAutGrp::homologyH1action() const
 
  if ( (H1P->rank()==1) && (H1P->countInvariantFactors()==0) )
   {
-    retval.resize( fullMap.size() );
-    for (unsigned long i=0; i<retval.size(); i++) 
+    retval.reserve( fullMap.size() );
+    for (unsigned long i=0; i<fullMap.size(); i++) 
      {
         // now we fill out the matrix.
         MatrixInt mat( H1P->ccRank(), H1P->ccRank() );
@@ -188,7 +188,7 @@ std::vector<MatrixInt*> SimplicialAutGrp::homologyH1action() const
             throw ImpossibleScenario("SimplicialAutGrp: internal consistency check failed (ERROR! isIso)"); }
         #endif 
         // put matrix associated to hom into retval.
-        retval[i] = new MatrixInt( hom.reducedMatrix() );
+        retval.push_back( hom.reducedMatrix() );
      }    
   }
 
@@ -197,10 +197,10 @@ std::vector<MatrixInt*> SimplicialAutGrp::homologyH1action() const
 
 // TODO: update to allow for cohomology
 // TODO: perhaps allow coordinate systems other than STD_coord?  why? 
-std::vector<HomMarkedAbelianGroup*> SimplicialAutGrp::homologyAction( 
+std::vector<HomMarkedAbelianGroup> SimplicialAutGrp::homologyAction( 
         const CellularData::GroupLocator &gloc ) const
 {
- std::vector< HomMarkedAbelianGroup* > retval;
+ std::vector< HomMarkedAbelianGroup > retval;
  // initial tests
  if (gloc.hcs != CellularData::STD_coord) return retval; 
     // only STD_coord implemented
@@ -211,13 +211,13 @@ std::vector<HomMarkedAbelianGroup*> SimplicialAutGrp::homologyAction(
    std::make_unique<CellularData>(*tri4) );
  const MarkedAbelianGroup* HP( cDat->markedGroup( gloc ) );
  if (!HP) return retval;
- retval.resize( fullMap.size() );
+ retval.reserve( fullMap.size() );
  unsigned long stdCount( cDat->stdCellCount( gloc.dim ) );
  unsigned long idCount( cDat->idCellCount( gloc.dim ) );
  unsigned long i;   // need to compute these 
  signed long SIG; // for each j.
 
- for (unsigned long A=0; A<retval.size(); A++) // automorphism A
+ for (unsigned long A=0; A<fullMap.size(); A++) // automorphism A
   {
    MatrixInt mat( HP->ccRank(), HP->ccRank() );
    for (unsigned long j=0; j<stdCount; j++)
@@ -469,10 +469,10 @@ std::vector<HomMarkedAbelianGroup*> SimplicialAutGrp::homologyAction(
       mat( i+stdCount, j+stdCount ) = SIG;
     }
 
-   retval[A] = new HomMarkedAbelianGroup( *HP, *HP, mat );
-   if (!retval[A]->isCycleMap()) { 
+   retval.emplace_back( *HP, *HP, mat );
+   if (!retval.back().isCycleMap()) { 
      throw ImpossibleScenario("SimplicialAutGrp: internal consistency check failed (NSimplicialAutGrp::homologyAction() ERROR! isCycleMap())"); }
-   if (!retval[A]->isIsomorphism())      { 
+   if (!retval.back().isIsomorphism())      { 
      throw ImpossibleScenario("SimplicialAutGrp: internal consistency check failed (NSimplicialAutGrp::homologyAction() ERROR! isIso())"); }
   }
 
@@ -1170,19 +1170,18 @@ bool linearFacet::isIdeal(const Triangulation<3> *tri3,
  * Then we need an algorithm to work out the boundary/incidence relations. We
  * will call the data type linearFacet. 
  */
-std::vector< std::set< linearFacet >* > SimplicialAutGrp::fixedPoints() const
+std::vector< std::set< linearFacet > > SimplicialAutGrp::fixedPoints() const
 {
  std::unique_ptr<CellularData> cDat( tri3 ?
    std::make_unique<CellularData>(*tri3) :
    std::make_unique<CellularData>(*tri4) );
- std::vector< std::set< linearFacet >* > retval( fullMap.size() );
+ std::vector< std::set< linearFacet > > retval( fullMap.size() );
  // let's start with the homologyAction routine to determine which facets are 
  // preserved, and then identify the fixed-point set. 
  unsigned long domSim, ranSim; 
 
  for (unsigned long M=0; M<fullMap.size(); M++)
   {
-   retval[M] = new std::set< linearFacet >;
    for (unsigned long d=0; d<(tri3 ? 4 : 5); d++)
     {
      unsigned long stdCount( cDat->stdCellCount( d ) );
@@ -1200,7 +1199,7 @@ std::vector< std::set< linearFacet >* > SimplicialAutGrp::fixedPoints() const
          mPerm4 = Perm<4>::S4[ fullMap[M].germ[ domSim ].perm ]; // permutation
          if ( domFac == cDat->nicIxLookup( tri3->simplex( ranSim )->
             vertex( mPerm4[ domPerm4[0] ] ) ) )
-          retval[M]->insert( linearFacet(d, d, domFac) ); 
+          retval[M].insert( linearFacet(d, d, domFac) ); 
          #ifdef DEBUG
          else if (M==0) { 
           throw ImpossibleScenario("SimplicialAutGrp: internal consistency check failed (NSimplicialAutGrp::fixedpts() Error, missed 0-cell)"); 
@@ -1227,14 +1226,14 @@ std::vector< std::set< linearFacet >* > SimplicialAutGrp::fixedPoints() const
                std::set< unsigned long > FP; FP.insert(0); 
                F.vCentres.insert( centroid( FP ) ); 
                FP.clear(); FP.insert(1); F.vCentres.insert( centroid( FP ) );
-               retval[M]->insert( F );
+               retval[M].insert( F );
              } // ID on facet
             else
              { 
                linearFacet F( 0, 1, domFac );
                std::set< unsigned long > FP; FP.insert(0); FP.insert(1); 
                F.vCentres.insert( centroid( FP ) ); 
-               retval[M]->insert( F );
+               retval[M].insert( F );
              } // inversion on facet
            }  // test on identity map
           #ifdef DEBUG
@@ -1268,7 +1267,7 @@ std::vector< std::set< linearFacet >* > SimplicialAutGrp::fixedPoints() const
                 F.vCentres.insert( centroid( FP ) ); 
                 FP.clear(); FP.insert(1); F.vCentres.insert( centroid( FP ) );
                 FP.clear(); FP.insert(2); F.vCentres.insert( centroid( FP ) );
-                retval[M]->insert( F );
+                retval[M].insert( F );
               } else
              if ( (relPerm[0]==0) || (relPerm[1]==1) || (relPerm[2]==2) )// refl
               {
@@ -1280,7 +1279,7 @@ std::vector< std::set< linearFacet >* > SimplicialAutGrp::fixedPoints() const
                 FP.insert(IDX); F.vCentres.insert( centroid( FP ) ); 
                 FP.clear(); FP.insert( (IDX + 1) % 3); 
                 FP.insert( (IDX + 2) % 3 ); F.vCentres.insert( centroid( FP ) );
-                retval[M]->insert( F );
+                retval[M].insert( F );
               } else // 3-cycle
              {
                 linearFacet F( 0, 2, domFac );
@@ -1288,7 +1287,7 @@ std::vector< std::set< linearFacet >* > SimplicialAutGrp::fixedPoints() const
 
                 FP.insert(0); FP.insert(1); FP.insert(2); 
                 F.vCentres.insert( centroid( FP ) ); 
-                retval[M]->insert( F );
+                retval[M].insert( F );
              }
             }
           #ifdef DEBUG 
@@ -1319,7 +1318,7 @@ std::vector< std::set< linearFacet >* > SimplicialAutGrp::fixedPoints() const
                       for (unsigned long K=0; K<4; K++) 
                        if (FP.count(K)==0) FP2.insert(K);
                       F.vCentres.insert( centroid(FP2) );
-                      retval[M]->insert(F);
+                      retval[M].insert(F);
                      }
                     else // order 4, 0-dim'l fixed points
                      {
@@ -1327,7 +1326,7 @@ std::vector< std::set< linearFacet >* > SimplicialAutGrp::fixedPoints() const
                       std::set< unsigned long > FP; 
                       FP.insert(0); FP.insert(1); FP.insert(2); FP.insert(3); 
                       F.vCentres.insert( centroid(FP) );
-                      retval[M]->insert(F);
+                      retval[M].insert(F);
                      }
                  } break;
                 case 1: { // 1 fixed pt and a 3-cycle
@@ -1337,7 +1336,7 @@ std::vector< std::set< linearFacet >* > SimplicialAutGrp::fixedPoints() const
                     for (unsigned long K=0; K<4; K++) 
                      if ( fixedPts.count(K)==0 ) FP.insert(K); 
                     F.vCentres.insert( centroid(FP) );
-                    retval[M]->insert(F);
+                    retval[M].insert(F);
                  } break;
                 case 2: { // two fixed pts and a 2-cycle
                     linearFacet F( 2, 3, domFac );
@@ -1350,7 +1349,7 @@ std::vector< std::set< linearFacet >* > SimplicialAutGrp::fixedPoints() const
                     for (unsigned long K=0; K<4; K++) 
                      if ( fixedPts.count(K)==0 ) FP.insert(K);
                     F.vCentres.insert( centroid(FP) );
-                    retval[M]->insert(F);
+                    retval[M].insert(F);
                  } break;
                 case 4: { // identity map, fixes whole tetrahedron. 
                     linearFacet F( 0, 3, domFac );
@@ -1359,7 +1358,7 @@ std::vector< std::set< linearFacet >* > SimplicialAutGrp::fixedPoints() const
                     FP.insert(1); F.vCentres.insert( centroid(FP) ); FP.clear();
                     FP.insert(2); F.vCentres.insert( centroid(FP) ); FP.clear();
                     FP.insert(3); F.vCentres.insert( centroid(FP) ); FP.clear();
-                    retval[M]->insert(F);
+                    retval[M].insert(F);
                  } break;
                 // TODO put in test for other cases...
                }
@@ -1380,7 +1379,7 @@ std::vector< std::set< linearFacet >* > SimplicialAutGrp::fixedPoints() const
         mPerm5 = Perm<5>::S5[ fullMap[M].germ[ domSim ].perm ]; // permutation
         if ( domFac == cDat->nicIxLookup( tri4->simplex( ranSim )->
              vertex( mPerm5[ domPerm5[0] ] ) ) )
-         retval[M]->insert( linearFacet(d, d, domFac) ); 
+         retval[M].insert( linearFacet(d, d, domFac) ); 
         #ifdef DEBUG
         else if (M==0) 
          { 
@@ -1421,14 +1420,14 @@ std::vector< std::set< linearFacet >* > SimplicialAutGrp::fixedPoints() const
                std::set< unsigned long > FP; FP.insert(0); 
                F.vCentres.insert( centroid( FP ) ); 
                FP.clear(); FP.insert(1); F.vCentres.insert( centroid( FP ) );
-               retval[M]->insert( F );
+               retval[M].insert( F );
              } // ID on facet
             else
              { 
                linearFacet F( 0, 1, domFac );
                std::set< unsigned long > FP; FP.insert(0); FP.insert(1); 
                F.vCentres.insert( centroid( FP ) ); 
-               retval[M]->insert( F );
+               retval[M].insert( F );
              } // inversion on facet
            } 
          #ifdef DEBUG
@@ -1465,7 +1464,7 @@ std::vector< std::set< linearFacet >* > SimplicialAutGrp::fixedPoints() const
                 F.vCentres.insert( centroid( FP ) ); 
                 FP.clear(); FP.insert(1); F.vCentres.insert( centroid( FP ) );
                 FP.clear(); FP.insert(2); F.vCentres.insert( centroid( FP ) );
-                retval[M]->insert( F );
+                retval[M].insert( F );
               } else
              if ( (relPerm[0]==0) || (relPerm[1]==1) || (relPerm[2]==2) ) // refl
               {
@@ -1477,7 +1476,7 @@ std::vector< std::set< linearFacet >* > SimplicialAutGrp::fixedPoints() const
                 FP.insert(IDX); F.vCentres.insert( centroid( FP ) ); 
                 FP.clear(); FP.insert( (IDX + 1) % 3); 
                 FP.insert( (IDX + 2) % 3 ); F.vCentres.insert( centroid( FP ) );
-                retval[M]->insert( F );
+                retval[M].insert( F );
               } else // 3-cycle
              {
                 linearFacet F( 0, 2, domFac );
@@ -1485,7 +1484,7 @@ std::vector< std::set< linearFacet >* > SimplicialAutGrp::fixedPoints() const
 
                 FP.insert(0); FP.insert(1); FP.insert(2); 
                 F.vCentres.insert( centroid( FP ) ); 
-                retval[M]->insert( F );
+                retval[M].insert( F );
              }
             } 
          #ifdef DEBUG
@@ -1526,14 +1525,14 @@ std::vector< std::set< linearFacet >* > SimplicialAutGrp::fixedPoints() const
                 for (unsigned long K=0; K<4; K++) 
                  if (FP.count(K)==0) FP2.insert(K);
                 F.vCentres.insert( centroid(FP2) );
-                retval[M]->insert(F);
+                retval[M].insert(F);
                }
               else // order 4, 0-dim'l fixed points
                {
                 linearFacet F( 0, 3, domFac );
                 std::set< unsigned long > FP; FP.insert(0); FP.insert(1);
                 FP.insert(2); FP.insert(3); F.vCentres.insert( centroid(FP) );
-                retval[M]->insert(F);
+                retval[M].insert(F);
                }
            } break;
              case 1: { // 1 fixed pt and a 3-cycle
@@ -1543,7 +1542,7 @@ std::vector< std::set< linearFacet >* > SimplicialAutGrp::fixedPoints() const
                 for (unsigned long K=0; K<4; K++) if ( fixedPts.count(K)==0 )
                  FP.insert(K); 
                 F.vCentres.insert( centroid(FP) );
-                retval[M]->insert(F);
+                retval[M].insert(F);
               } break;
              case 2: { // two fixed pts and a 2-cycle
                  linearFacet F( 2, 3, domFac );
@@ -1555,7 +1554,7 @@ std::vector< std::set< linearFacet >* > SimplicialAutGrp::fixedPoints() const
                  for (unsigned long K=0; K<4; K++) if ( fixedPts.count(K)==0 )
                   { FP.insert(K); }
                  F.vCentres.insert( centroid(FP) );
-                 retval[M]->insert(F);
+                 retval[M].insert(F);
               } break;
              case 4: { // identity map, fixes whole tetrahedron. 
                  linearFacet F( 3, 3, domFac );
@@ -1564,7 +1563,7 @@ std::vector< std::set< linearFacet >* > SimplicialAutGrp::fixedPoints() const
                  FP.insert(1); F.vCentres.insert( centroid(FP) ); FP.clear();
                  FP.insert(2); F.vCentres.insert( centroid(FP) ); FP.clear();
                  FP.insert(3); F.vCentres.insert( centroid(FP) ); FP.clear();
-                 retval[M]->insert(F);
+                 retval[M].insert(F);
               } break;
              #ifdef DEBUG
              default: { 
@@ -1607,7 +1606,7 @@ std::vector< std::set< linearFacet >* > SimplicialAutGrp::fixedPoints() const
                       for (unsigned long K=0; K<5; K++) 
                        if (twoPts.count(K)==0) FP.insert(K);
                       F.vCentres.insert( centroid(FP) );
-                      retval[M]->insert(F);
+                      retval[M].insert(F);
                      }
                     else // order 4, 0-dim'l fixed points
                      {
@@ -1615,7 +1614,7 @@ std::vector< std::set< linearFacet >* > SimplicialAutGrp::fixedPoints() const
                       std::set< unsigned long > FP; 
                       for (unsigned long K=0; K<5; K++) FP.insert(K); 
                       F.vCentres.insert( centroid(FP) );
-                      retval[M]->insert(F);
+                      retval[M].insert(F);
                      }
                  } break;
                 case 1: { // 1 fixed pt. (0123) or (01)(23)
@@ -1631,7 +1630,7 @@ std::vector< std::set< linearFacet >* > SimplicialAutGrp::fixedPoints() const
                       if ( (fixedPts.count(k)==0) && (FP.count(k)==0) )
                         FP2.insert(k);
                      F.vCentres.insert( centroid( FP2 ) );
-                     retval[M]->insert(F);
+                     retval[M].insert(F);
                     }
                    else
                     { // fixed pt and 4-cycle
@@ -1641,7 +1640,7 @@ std::vector< std::set< linearFacet >* > SimplicialAutGrp::fixedPoints() const
                      for (unsigned long K=0; K<5; K++) 
                       if ( fixedPts.count(K)==0 ) FP.insert(K); 
                      F.vCentres.insert( centroid(FP) );
-                     retval[M]->insert(F);
+                     retval[M].insert(F);
                     }
                  } break;
                 case 2: { // two fixed pts and a 3-cycle
@@ -1654,7 +1653,7 @@ std::vector< std::set< linearFacet >* > SimplicialAutGrp::fixedPoints() const
                     for (unsigned long K=0; K<5; K++) 
                      if ( fixedPts.count(K)==0 ) FP.insert(K); 
                     F.vCentres.insert( centroid(FP) );
-                    retval[M]->insert(F);
+                    retval[M].insert(F);
                  } break;
                 case 3: { // 3 fixed points and a 2-cycle
                     linearFacet F( 3, 4, domFac );
@@ -1664,7 +1663,7 @@ std::vector< std::set< linearFacet >* > SimplicialAutGrp::fixedPoints() const
                      { FP.insert( *K ); F.vCentres.insert( centroid(FP) ); 
                        FP.clear(); }
                     F.vCentres.insert( centroid( twoPts) );
-                    retval[M]->insert(F);
+                    retval[M].insert(F);
                  } break;
                 case 5: { // identity map, fixes whole tetrahedron. 
                     linearFacet F( 4, 4, domFac );
@@ -1672,7 +1671,7 @@ std::vector< std::set< linearFacet >* > SimplicialAutGrp::fixedPoints() const
                     for (unsigned long k=0; k<5; k++) 
                      { FP.insert(k); F.vCentres.insert( centroid( FP ) );
                        FP.clear(); }                    
-                    retval[M]->insert(F);
+                    retval[M].insert(F);
                  } break;
                 // TODO put in test for other cases...
                }
@@ -1694,7 +1693,7 @@ std::vector< std::set< linearFacet >* > SimplicialAutGrp::fixedPoints() const
 
 void SimplicialAutGrp::writeTextLong(std::ostream& out) const
 {
- std::vector<MatrixInt*> h1A( homologyH1action() );
+ std::vector<MatrixInt> h1A( homologyH1action() );
  bool orFlag( (tri3 ? tri3->isOrientable() : tri4->isOrientable() ) );
  for (unsigned long i=0; i<fullMap.size(); i++)
   {
@@ -1712,8 +1711,8 @@ void SimplicialAutGrp::writeTextLong(std::ostream& out) const
        ) sig = "-"; }
    out<<sig; }
    // now let's compute the action on H1...
-   if ((*h1A[i])(0,0) == 1) out<<"+"; else out<<"-";
-   delete (h1A[i]);
+   // (only when H_1 is Z; otherwise there is no sign to report).
+   if (! h1A.empty()) { if (h1A[i](0,0) == 1) out<<"+"; else out<<"-"; }
 
    out<<": ";
    for (unsigned long j=0; j<fullMap[i].germ.size(); j++)

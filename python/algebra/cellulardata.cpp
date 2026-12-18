@@ -30,7 +30,9 @@
 #include <pybind11/pybind11.h>
 #include <pybind11/operators.h>
 #include <pybind11/stl.h>
+#include "algebra/bilinearform.h"
 #include "algebra/cellulardata.h"
+#include "algebra/cellulardata.simpaut.h"
 #include "algebra/grouppresentation.h"
 #include "algebra/homgrouppresentation.h"
 #include "algebra/markedabeliangroup.h"
@@ -112,6 +114,12 @@ void addCellularData(pybind11::module_& m) {
             rdoc::spinObstruction)
         .def("isSpin", &CD::isSpin, rdoc::isSpin)
         .def("spinStructures", &CD::spinStructures, rdoc::spinStructures)
+        .def("bilinearForm", &CD::bilinearForm, internal,
+            rdoc::bilinearForm)
+        // The automorphism group refers to this object's triangulation.
+        .def("simplicialAutomorphismGroup",
+            &CD::simplicialAutomorphismGroup, pybind11::keep_alive<0, 1>(),
+            rdoc::simplicialAutomorphismGroup)
         .def("torsionLinkingForm", &CD::torsionLinkingForm, internal,
             rdoc::torsionLinkingForm)
         .def("torsionLinkingFormIsHyperbolic",

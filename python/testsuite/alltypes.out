@@ -21,6 +21,7 @@ Base64Decoder : class -> EqualityType.ByReference
 Base64Encoder : class -> EqualityType.ByReference
 Base64SigDecoder : alias -> Base64Decoder
 Base64SigEncoder : alias -> Base64Encoder
+BilinearForm : class -> EqualityType.ByReference
 BitDecoder : class -> EqualityType.ByReference
 BitEncoder : class -> EqualityType.ByReference
 BitManipulator : class -> EqualityType.NeverInstantiated
@@ -551,6 +552,7 @@ Simplex5 : class -> EqualityType.ByReference
 Simplex6 : class -> EqualityType.ByReference
 Simplex7 : class -> EqualityType.ByReference
 Simplex8 : class -> EqualityType.ByReference
+SimplicialAutGrp : class -> EqualityType.ByReference
 SnapPeaCensusManifold : class -> EqualityType.ByValue
 SnapPeaCensusTri : class -> EqualityType.ByValue
 SnapPeaFatalError : exception
@@ -701,6 +703,7 @@ hasInt128 : function
 isBase64 : function
 isTriangulation : function
 isqrt : function
+linearFacet : class -> EqualityType.ByValue
 makeAngleEquations : function
 makeBoundaryNullAngleEquations : function
 makeEmbeddedConstraints : function

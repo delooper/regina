@@ -98,9 +98,10 @@ class SimplicialAutGrp {
   * coefficients, etc, as requested.
   *
   *  At present we'll just enable it for STD_coord, all dimensions in both 
-  * homology and cohomology.
+  * homology and cohomology.  The result is empty for any other coordinate
+  * system, or if \a gloc describes no group.
   */
- std::vector<HomMarkedAbelianGroup*> homologyAction( 
+ std::vector<HomMarkedAbelianGroup> homologyAction( 
             const CellularData::GroupLocator &gloc ) const;
 
  /**
@@ -114,19 +115,17 @@ class SimplicialAutGrp {
  * automorphisms in the automorphism group.  
  *
  * The vector indexing corresponds to the internal indexing of fullMap.  
- * This procedure allocates the return value, so it is up to the user 
- * to deallocate. 
  *
  * TODO: triangulation routine!  really only need the 3dim'l one now...
  */
-std::vector< std::set< linearFacet >* > fixedPoints() const;
+std::vector< std::set< linearFacet > > fixedPoints() const;
 
  /**
-  * Returns the action on the homology of the group elements.
-  * The end user must de-allocate the pointers before destroying
-  * the return value.
+  * Returns the action on the homology of the group elements, as 1-by-1
+  * matrices in the SNF coordinates of H_1.  The result is empty unless
+  * H_1 is Z.
   */
- std::vector<MatrixInt*> homologyH1action() const;
+ std::vector<MatrixInt> homologyH1action() const;
 
  /**
   * Returns the order of the symmetry group. 
@@ -163,6 +162,8 @@ struct centroid {
 
     std::set< unsigned long > points;
     bool operator<(const centroid &rhs) const; 
+    /** Determines whether this and the given centroid use the same points. */
+    bool operator==(const centroid &rhs) const = default;
 };
 
 inline centroid::centroid( const centroid &cloneMe ) : 
@@ -207,6 +208,8 @@ struct linearFacet {
 
  /** order operator */
  bool operator<(const linearFacet &rhs) const;
+ /** Determines whether this and the given facet are identical. */
+ bool operator==(const linearFacet &rhs) const = default;
 
  /** does what it can to check the facet definition makes sense. This is only 
     for debugging purposes. */

@@ -26,3 +26,13 @@ w1 on pi1 of RP2 x S1: [False, True, False, True]
 L(8,3) is spin: True  spin structures: 2
 Linking form: Torsion linking form: ranks 2(0 0 1), sigma 5 1 inf, Legendre no odd p-torsion
 CP2 H_2: Z  signature: 1
+Empty pi1: [None, None, None]
+CP2 intersection form: rank 1  signature 1  type (True, 1)  symmetric True
+Hand-built form: {(0, 0, 0): 3} 1 1 True
+L(8,3) automorphisms: 4  orientations: [1, 1, 1, 1]
+  on H_1: True [[ 1 ]]
+  on H_1: True [[ 7 ]]
+  on H_1: True [[ 3 ]]
+  on H_1: True [[ 5 ]]
+  fixed point sets: [10, 8, 4, 2]
+S2 x S1: 4  on H_1: ['[[ 1 ]]', '[[ -1 ]]', '[[ 1 ]]', '[[ -1 ]]']
