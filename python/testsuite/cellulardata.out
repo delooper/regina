@@ -36,3 +36,6 @@ L(8,3) automorphisms: 4  orientations: [1, 1, 1, 1]
   on H_1: True [[ 5 ]]
   fixed point sets: [10, 8, 4, 2]
 S2 x S1: 4  on H_1: ['[[ 1 ]]', '[[ -1 ]]', '[[ 1 ]]', '[[ -1 ]]']
+Dimensions: 3 4
+Universal cover of L(8,3): 16 tetrahedra, sphere: True
+3-fold covers of the figure eight: [(6, True, 'Z + 2 Z_4')]

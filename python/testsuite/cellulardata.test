@@ -134,3 +134,40 @@ print('  fixed point sets:', [len(x) for x in aut.fixedPoints()])
 s1s2 = SimplicialAutGrp(Example3.s2xs1())
 print('S2 x S1:', s1s2.groupOrder(), ' on H_1:',
     [m.str() for m in s1s2.homologyH1action()])
+
+# Covering spaces as triangulations.
+print('Dimensions:', lens.dimension(), cp2.dimension())
+ac = lens.abelianCover(CD.STD_coord, [8], [[1]])
+uc = lens.coverTriangulation(CD.GroupPresLocator(CD.STD_coord),
+    ac.representation)
+print('Universal cover of L(8,3):', uc.size(), 'tetrahedra, sphere:',
+    uc.isSphere())
+p = fig8.groupPresentation(dual)
+# The connected 3-fold covers of the figure eight knot.  Its group has no
+# S_3 quotient (its determinant 5 is prime to 3), so only the cyclic
+# cover appears.
+from itertools import product
+s3 = [list(x) for x in [(0,1,2),(1,0,2),(0,2,1),(2,1,0),(1,2,0),(2,0,1)]]
+def act(word, rep):
+    img = list(range(3))
+    for t in word.terms():
+        perm = rep[t.generator]
+        inv = [0] * 3
+        for i in range(3):
+            inv[perm[i]] = i
+        for k in range(abs(t.exponent)):
+            img = [perm[x] if t.exponent > 0 else inv[x] for x in img]
+    return img
+
+found = set()
+for rep in product(s3, repeat=p.countGenerators()):
+    rep = list(rep)
+    if all(act(r, rep) == [0, 1, 2] for r in p.relations()):
+        orbit = {0}
+        for _ in range(3):
+            orbit |= {g[i] for g in rep for i in orbit}
+        if len(orbit) == 3:
+            t = fig8.coverTriangulation(dual, rep)
+            found.add((t.size(), t.isConnected(), t.homology().str()))
+
+print('3-fold covers of the figure eight:', sorted(found))

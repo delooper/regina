@@ -330,19 +330,19 @@ namespace {
     // degree.
     size_t checkRep(const GroupPresentation& pres,
             const std::vector<std::vector<unsigned long>>& rep,
-            const char* which) {
+            const char* which, const std::string& routine = "coverHomology") {
         if (rep.size() != pres.countGenerators())
-            throw InvalidArgument(std::string("coverHomology(): one "
+            throw InvalidArgument((routine + "(): one "
                 "permutation is needed for each generator of ") + which);
         size_t deg = (rep.empty() ? 1 : rep[0].size());
         for (const auto& p : rep) {
             if (p.size() != deg)
-                throw InvalidArgument("coverHomology(): the permutations "
+                throw InvalidArgument(routine + "(): the permutations "
                     "must all have the same degree");
             std::vector<char> hit(deg, 0);
             for (auto i : p) {
                 if (i >= deg || hit[i])
-                    throw InvalidArgument("coverHomology(): not a "
+                    throw InvalidArgument(routine + "(): not a "
                         "permutation");
                 hit[i] = 1;
             }
@@ -351,7 +351,7 @@ namespace {
             auto img = actOn(rel, rep, deg);
             for (size_t i = 0; i < deg; ++i)
                 if (img[i] != i)
-                    throw InvalidArgument(std::string("coverHomology(): the "
+                    throw InvalidArgument((routine + "(): the "
                         "permutations do not satisfy the relations of ") +
                         which);
         }
@@ -658,6 +658,7 @@ CellularData::AbelianCover CellularData::abelianCover(
 
     AbelianCover ans;
     ans.invariants = invariants;
+    ans.representation = rep;
     // The image of phi, by closing {0} under the generators.
     {
         std::vector<char> hit(deg, 0);
@@ -703,5 +704,80 @@ CellularData::AbelianCover CellularData::abelianCover(
     }
     return ans;
 }
+
+template <int dim>
+requires (dim == 3 || dim == 4)
+Triangulation<dim> CellularData::coverTriangulation(const GroupPresLocator& g,
+        const std::vector<std::vector<unsigned long>>& rep) const {
+    const Triangulation<dim>* tri;
+    if constexpr (dim == 3)
+        tri = tri3.get();
+    else
+        tri = tri4.get();
+    if (! tri)
+        throw InvalidArgument("coverTriangulation(): this object was not "
+            "built from a triangulation of that dimension");
+    if (g.sub_man != whole_manifold || (g.hcs != STD_coord &&
+            g.hcs != DUAL_coord && g.hcs != MIX_coord))
+        throw InvalidArgument("coverTriangulation(): the locator must "
+            "describe the fundamental group of the whole manifold in "
+            "STD_coord, DUAL_coord or MIX_coord");
+    const Pi1Data* P = pi1Data(g);
+    if (! P)
+        throw InvalidArgument("coverTriangulation(): the manifold must be "
+            "non-empty and connected, and the corner valid");
+    size_t deg = checkRep(P->pres, rep, "groupPresentation(g)",
+        "coverTriangulation");
+
+    // The DUAL_coord presentation based in the same simplex: its maximal
+    // tree numbers the sheets over every simplex, and each generator is a
+    // dual 1-cell, that is, a facet.  Carry rep over to it.
+    Corner c = P->corner;
+    c.facet = -1;
+    GroupPresLocator dl(DUAL_coord, whole_manifold, std::nullopt, c);
+    const Pi1Data* D = pi1Data(dl);
+    std::vector<std::vector<unsigned long>> drep;
+    if (g.hcs == DUAL_coord)
+        drep = rep;
+    else {
+        const HomGroupPresentation* h = pi1Hom(HomGroupPresLocator(dl, g));
+        if (! h)
+            throw ImpossibleScenario("coverTriangulation(): no map from "
+                "the DUAL_coord presentation");
+        for (size_t x = 0; x < D->pres.countGenerators(); ++x)
+            drep.push_back(actOn(h->evaluate(x), rep, deg));
+    }
+
+    Triangulation<dim> ans;
+    size_t N = tri->size();
+    if (N == 0)
+        return ans;
+    ans.newSimplices(N * deg);
+    for (auto F : tri->template faces<dim - 1>()) {
+        if (F->isBoundary())
+            continue;
+        const auto& e0 = F->embedding(0);
+        const auto& e1 = F->embedding(1);
+        // The dual 1-cell runs from e0 to e1; walking it from sheet i
+        // reaches sheet drep[gen][i] (or sheet i, in the maximal tree).
+        auto pos = std::lower_bound(dcIx[1].begin(), dcIx[1].end(),
+            F->index());
+        long gen = D->gen[pos - dcIx[1].begin()];
+        Perm<dim + 1> gluing = e0.simplex()->adjacentGluing(e0.face());
+        for (size_t i = 0; i < deg; ++i) {
+            size_t j = (gen >= 0 ? drep[gen][i] : i);
+            ans.simplex(e0.simplex()->index() * deg + i)->join(e0.face(),
+                ans.simplex(e1.simplex()->index() * deg + j), gluing);
+        }
+    }
+    return ans;
+}
+
+template Triangulation<3> CellularData::coverTriangulation<3>(
+    const GroupPresLocator&,
+    const std::vector<std::vector<unsigned long>>&) const;
+template Triangulation<4> CellularData::coverTriangulation<4>(
+    const GroupPresLocator&,
+    const std::vector<std::vector<unsigned long>>&) const;
 
 } // namespace regina

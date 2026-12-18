@@ -99,6 +99,16 @@ void addCellularData(pybind11::module_& m) {
         .def("coverBoundaryMap", &CD::coverBoundaryMap,
             rdoc::coverBoundaryMap)
         .def("abelianCover", &CD::abelianCover, rdoc::abelianCover)
+        .def("dimension", &CD::dimension, rdoc::dimension)
+        .def("coverTriangulation", [](const CD& cd,
+                const CD::GroupPresLocator& g,
+                const std::vector<std::vector<unsigned long>>& rep) {
+            // One Python routine for both dimensions.
+            if (cd.dimension() == 3)
+                return pybind11::cast(cd.coverTriangulation<3>(g, rep));
+            return pybind11::cast(cd.coverTriangulation<4>(g, rep));
+        }, pybind11::arg("g"), pybind11::arg("rep"),
+            rdoc::coverTriangulation)
         .def("alexanderMatrix", &CD::alexanderMatrix, rdoc::alexanderMatrix)
         .def("alexanderPolynomial", &CD::alexanderPolynomial,
             rdoc::alexanderPolynomial)
@@ -396,6 +406,8 @@ void addCellularData(pybind11::module_& m) {
             rdoc::projection)
         .def_readonly("transfer", &CD::AbelianCover::transfer,
             rdoc::transfer)
+        .def_readonly("representation",
+            &CD::AbelianCover::representation, rdoc::representation)
     ;
     regina::python::add_eq_operators(ac);
 

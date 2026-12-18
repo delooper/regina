@@ -945,6 +945,14 @@ public:
     * cell to the sum of its lifts.
     */
    std::vector<HomMarkedAbelianGroup> transfer;
+   /**
+    * The cover as a permutation representation of
+    * groupPresentation(GroupPresLocator(hcs)), in the form that
+    * coverHomology() and coverTriangulation() take: sheet a is the
+    * element a of A, numbered as for \a homology, and a generator x
+    * sends a to a + phi(x).
+    */
+   std::vector<std::vector<unsigned long>> representation;
  };
 
 private:
@@ -1919,6 +1927,52 @@ public:
     AbelianCover abelianCover(homology_coordinate_system hcs,
         const std::vector<unsigned long>& invariants,
         const std::vector<std::vector<long>>& images) const;
+
+    /**
+     *  The dimension of the triangulation that this object was built
+     *  from: 3 or 4.
+     */
+    int dimension() const { return tri3 ? 3 : 4; }
+
+    /**
+     *  The covering space given by a permutation representation of the
+     *  fundamental group, as a triangulation.
+     *
+     *  The locator \a g and the representation \a rep are as for
+     *  coverHomology(): \a g describes the fundamental group of the whole
+     *  manifold in STD_coord, DUAL_coord or MIX_coord (with any corner),
+     *  and \a rep gives one permutation of {0, ..., d-1} for each
+     *  generator of groupPresentation(g), acting from left to right.  A
+     *  transitive representation is the same thing as a subgroup of index
+     *  d (the stabiliser of sheet 0), and then the cover is connected;
+     *  otherwise it has one component for each orbit.
+     *
+     *  The cover has d times as many top-dimensional simplices as the
+     *  triangulation: simplex s on sheet i has index s * d + i, and
+     *  the covering map sends it to simplex s by the identity on
+     *  vertices.  Sheet i is the sheet that contains the lift of the
+     *  base point of groupPresentation(g) labelled i (each simplex is
+     *  numbered by the sheet reached along the maximal tree of the
+     *  DUAL_coord presentation with the same corner).  The gluings are
+     *  those of the triangulation, so the cover is orientable, ideal or
+     *  bounded wherever its image is, and the cover's own homology can be
+     *  checked against coverHomology().
+     *
+     *  For a finite abelian cover use AbelianCover::representation with
+     *  GroupPresLocator(hcs).
+     *
+     *  \python There is no template argument: the result is a
+     *  Triangulation3 or a Triangulation4, according to dimension().
+     *
+     *  \tparam dim the dimension of the triangulation that this object
+     *   was built from (3 or 4).
+     *  @throws InvalidArgument if \a dim is not the dimension of the
+     *   triangulation, or as for coverHomology().
+     */
+    template <int dim>
+    requires (dim == 3 || dim == 4)
+    Triangulation<dim> coverTriangulation(const GroupPresLocator& g,
+        const std::vector<std::vector<unsigned long>>& rep) const;
 
     /**
      *  Describes the homomorphisms between the presentations given by

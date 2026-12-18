@@ -1501,3 +1501,164 @@ TEST(CellularDataPi1Test, abelianCoversOfClosedManifolds) {
         }
     }
 }
+
+// ----------------------------------------------------------------------
+// Covering spaces as triangulations
+// ----------------------------------------------------------------------
+
+namespace {
+    template <int n>
+    std::vector<AbelianGroup> homologyOf(const Triangulation<n>& t) {
+        CellularData cd(t);
+        std::vector<AbelianGroup> ans;
+        for (int k = 0; k <= n; ++k)
+            ans.push_back(*cd.unmarkedGroup(CellularData::GroupLocator(k,
+                CellularData::coVariant, CellularData::DUAL_coord, 0)));
+        return ans;
+    }
+
+    // Checks that simplex s * d + i of the cover lies over simplex s, with
+    // the gluings of the base.
+    template <int n>
+    void checkProjection(const Triangulation<n>& base,
+            const Triangulation<n>& cover, size_t d) {
+        ASSERT_EQ(cover.size(), base.size() * d);
+        for (size_t c = 0; c < cover.size(); ++c) {
+            const auto* s = cover.simplex(c);
+            const auto* b = base.simplex(c / d);
+            for (int f = 0; f <= n; ++f) {
+                ASSERT_EQ(s->adjacentSimplex(f) == nullptr,
+                    b->adjacentSimplex(f) == nullptr);
+                if (! b->adjacentSimplex(f))
+                    continue;
+                EXPECT_EQ(s->adjacentSimplex(f)->index() / d,
+                    b->adjacentSimplex(f)->index());
+                EXPECT_EQ(s->adjacentGluing(f), b->adjacentGluing(f));
+            }
+        }
+    }
+
+    template <int n>
+    void checkCoverTriangulations(const Named<n>& m, size_t maxDegree) {
+        SCOPED_TRACE(m.name);
+        CellularData cd(m.tri);
+        std::vector<PresLocator> locs;
+        for (Hcs h : wholeSystems)
+            locs.push_back(PresLocator(h));
+        locs.push_back(PresLocator(CellularData::MIX_coord,
+            CellularData::whole_manifold, std::nullopt,
+            Corner(m.tri.size() - 1, n)));
+        for (size_t d = 1; d <= maxDegree; ++d) {
+            SCOPED_TRACE(d);
+            for (size_t i = 0; i < locs.size(); ++i) {
+                SCOPED_TRACE(i);
+                const GroupPresentation* p = cd.groupPresentation(locs[i]);
+                ASSERT_NE(p, nullptr);
+                for (const auto& rep : transitiveReps(*p, d)) {
+                    Triangulation<n> t = cd.template coverTriangulation<n>(
+                        locs[i], rep);
+                    EXPECT_TRUE(t.isValid());
+                    EXPECT_TRUE(t.isConnected());
+                    if (m.tri.isOrientable())
+                        EXPECT_TRUE(t.isOrientable());
+                    checkProjection(m.tri, t, d);
+                    std::vector<AbelianGroup> want =
+                        cd.coverHomology(locs[i], rep);
+                    EXPECT_EQ(homologyOf(t), want);
+                    // And independently of CellularData:
+                    EXPECT_EQ(t.template homology<1>(), want[1]);
+                }
+            }
+        }
+    }
+}
+
+TEST(CellularDataPi1Test, coverTriangulations3) {
+    checkCoverTriangulations(Named<3>{ "figure eight",
+        Example<3>::figureEight() }, 3);
+    checkCoverTriangulations(Named<3>{ "Gieseking", Example<3>::gieseking() },
+        3);
+    checkCoverTriangulations(Named<3>{ "L(8,3)", Example<3>::lens(8, 3) }, 4);
+    checkCoverTriangulations(Named<3>{ "genus 2 handlebody",
+        Example<3>::handlebody(2) }, 3);
+    checkCoverTriangulations(Named<3>{ "solid Klein bottle",
+        Example<3>::solidKleinBottle() }, 3);
+    // The Poincare sphere's 5-fold cover (from A_5 acting on 5 points).
+    checkCoverTriangulations(Named<3>{ "Poincare", Example<3>::poincare() },
+        5);
+}
+
+TEST(CellularDataPi1Test, coverTriangulations4) {
+    checkCoverTriangulations(Named<4>{ "RP4", Example<4>::rp4() }, 2);
+    {
+        Triangulation<4> t = Example<4>::iBundle(Example<3>::lens(3, 1));
+        t.simplify();
+        checkCoverTriangulations(Named<4>{ "L(3,1) x I", t }, 3);
+    }
+}
+
+TEST(CellularDataPi1Test, coverTriangulationSpecialCases) {
+    // The orientation double cover, from w1 on pi_1.
+    for (const auto& tri : { Example<3>::gieseking(),
+            Example<3>::solidKleinBottle(), Example<3>::rp2xs1() }) {
+        CellularData cd(tri);
+        PresLocator g(CellularData::DUAL_coord);
+        std::vector<std::vector<unsigned long>> rep;
+        for (bool w : cd.pi1StiefelWhitney1(g))
+            rep.push_back(w ? std::vector<unsigned long>{ 1, 0 } :
+                std::vector<unsigned long>{ 0, 1 });
+        Triangulation<3> t = cd.coverTriangulation<3>(g, rep);
+        EXPECT_TRUE(t.isOrientable());
+        EXPECT_TRUE(t.isConnected());
+        EXPECT_EQ(homologyOf(t), homologyOf(tri.doubleCover()));
+    }
+    // The universal cover of L(8,3) is S^3; finite abelian covers come
+    // from AbelianCover::representation.
+    {
+        CellularData cd(Example<3>::lens(8, 3));
+        for (Hcs h : wholeSystems) {
+            auto c = cd.abelianCover(h, { 8 }, { { 1 } });
+            Triangulation<3> t = cd.coverTriangulation<3>(PresLocator(h),
+                c.representation);
+            EXPECT_TRUE(t.isSphere());
+            c = cd.abelianCover(h, { 2, 2 }, { { 1, 0 } });
+            t = cd.coverTriangulation<3>(PresLocator(h), c.representation);
+            EXPECT_EQ(t.countComponents(), c.components);
+            std::vector<AbelianGroup> want;
+            for (const auto& g : c.homology)
+                want.push_back(g.unmarked());
+            EXPECT_EQ(homologyOf(t)[1], want[1]);
+        }
+    }
+    // A cover of a bounded manifold keeps its boundary.
+    {
+        CellularData cd(Example<3>::handlebody(2));
+        auto c = cd.abelianCover(CellularData::STD_coord, { 3 },
+            { { 1 }, { 0 } });
+        Triangulation<3> t = cd.coverTriangulation<3>(
+            PresLocator(CellularData::STD_coord), c.representation);
+        EXPECT_EQ(t.countBoundaryComponents(), 1);
+        // A genus 2 handlebody's 3-fold cover is a genus 4 handlebody.
+        EXPECT_EQ(t.homology<1>(), AbelianGroup(4));
+    }
+    // Bad requests.
+    {
+        CellularData cd(Example<3>::lens(8, 3));
+        EXPECT_THROW(cd.coverTriangulation<4>(
+            PresLocator(CellularData::STD_coord), {}),
+            regina::InvalidArgument);
+        EXPECT_THROW(cd.coverTriangulation<3>(
+            PresLocator(CellularData::STD_BDRY_coord), {}),
+            regina::InvalidArgument);
+        const GroupPresentation* p = cd.groupPresentation(
+            PresLocator(CellularData::STD_coord));
+        EXPECT_THROW(cd.coverTriangulation<3>(
+            PresLocator(CellularData::STD_coord),
+            std::vector<std::vector<unsigned long>>(p->countGenerators() + 1,
+            std::vector<unsigned long>{ 0 })), regina::InvalidArgument);
+        CellularData empty((Triangulation<3>()));
+        EXPECT_THROW(empty.coverTriangulation<3>(
+            PresLocator(CellularData::DUAL_coord), {}),
+            regina::InvalidArgument);
+    }
+}
