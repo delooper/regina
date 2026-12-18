@@ -944,6 +944,62 @@ public:
    std::string stringValue() const;
  };
 
+ /**
+  * One face in the boundary of a cell lifted to the universal cover; see
+  * liftedBoundary().  If the lift of a k-cell c has its base point on
+  * sheet i of a cover, then its boundary contains \a sign times the lift
+  * of the (k-1)-cell \a cell whose base point is on sheet i.word, where
+  * the word acts on sheets by following its generators from left to
+  * right.
+  */
+ struct LiftedFace {
+   /** The (k-1)-cell, in the chain complex indexing. */
+   unsigned long cell;
+   /** The incidence sign, as in the chain complex: +1 or -1. */
+   int sign;
+   /** The translate, as a word in the generators of the presentation. */
+   GroupExpression word;
+ };
+
+ /**
+  * The homology of a finite abelian cover, as computed by abelianCover().
+  * The cover is the one given by a homomorphism phi from H_1 of the
+  * manifold to a finite abelian group A = Z_{n_1} + ... + Z_{n_r}.  Its
+  * cells are the pairs (cell of the manifold, element of A), and the
+  * deck group A acts by translating the second coordinate.
+  */
+ struct AbelianCover {
+   /** The invariants n_1, ..., n_r of A. */
+   std::vector<unsigned long> invariants;
+   /**
+    * The number of components of the cover: the index of the image of
+    * phi in A.  The cover is connected if and only if this is 1.
+    */
+   unsigned long components;
+   /**
+    * homology[k] is H_k of the cover, for 0 <= k <= n, as a marked group
+    * on the cellular chains of the cover (cell c on sheet a has index
+    * c * |A| + a, with a = a_1 + n_1 (a_2 + n_2 (a_3 + ...))).
+    */
+   std::vector<MarkedAbelianGroup> homology;
+   /**
+    * deck[k][i] is the automorphism of H_k of the cover given by the
+    * deck transformation that adds the i-th generator of A.
+    */
+   std::vector<std::vector<HomMarkedAbelianGroup>> deck;
+   /**
+    * projection[k] is the map H_k(cover) -> H_k(M) induced by the
+    * covering map, where H_k(M) is markedGroup() of the same coordinate
+    * system.
+    */
+   std::vector<HomMarkedAbelianGroup> projection;
+   /**
+    * transfer[k] is the transfer map H_k(M) -> H_k(cover), which sends a
+    * cell to the sum of its lifts.
+    */
+   std::vector<HomMarkedAbelianGroup> transfer;
+ };
+
 private:
     /**
      * Stored pointer to a valid triangulation. All routines use either tri4 
@@ -1508,6 +1564,39 @@ private:
    const HomGroupPresentation* pi1Hom(const HomGroupPresLocator& h) const;
 
    /**
+    * The lifts of the cells of one coordinate system to the universal
+    * cover, for one presentation: bd[k][c] is the boundary of the lift of
+    * the k-cell c, for 1 <= k <= n (bd[0] is empty).
+    */
+   struct Lifts {
+       std::vector< std::vector< std::vector< LiftedFace > > > bd;
+   };
+   // Keyed by the presentation's locator, with its corner filled in.
+   mutable std::map< GroupPresLocator, std::shared_ptr<const Lifts> >
+       liftCache;
+   /**
+    * The lifts for a new locator of the whole manifold in STD_coord,
+    * DUAL_coord or MIX_coord, built on first use; null if the locator
+    * describes no such presentation.  See cellulardata.init.cover.cpp.
+    */
+   const Lifts* lifts(const GroupPresLocator& g) const;
+   /**
+    * The lifts of the cells of STD_coord or MIX_coord with canonical
+    * orientations (not those of the chain complex), for the presentation
+    * d.  See cellulardata.pi1.cpp.
+    */
+   void buildLifts(const Pi1Data& d,
+       std::vector< std::vector< std::vector< LiftedFace > > >& out) const;
+   /**
+    * The boundary maps of the cover of degree deg given by rep, for the
+    * lifts of the coordinate system hcs: entries 0, ..., n+1, where entry
+    * k maps k-chains to (k-1)-chains.
+    */
+   std::vector<MatrixInt> coverBoundaries(const Lifts& l,
+       homology_coordinate_system hcs,
+       const std::vector<std::vector<unsigned long>>& rep, size_t deg) const;
+
+   /**
     * Internal routines that build the cup product
     * H^p x H^q --> H^{p+q} on the cochains of the MIX_coord (cubical)
     * decomposition.  See cellulardata.cup.cpp for the method.
@@ -2062,9 +2151,9 @@ public:
      *  the same degree d; the permutation for generator x sends i to
      *  rep[x][i], and a word acts by following its generators from left to
      *  right (the monodromy of the cover as each loop is walked).  The
-     *  representation is pulled back along the canonical map from the
-     *  DUAL_coord presentation with the same corner, and the DUAL_coord
-     *  cells are lifted to the cover.  For the legacy locator
+     *  cells of that coordinate system are lifted to the cover directly
+     *  (see liftedBoundary() and coverBoundaryMap()).  For the legacy
+     *  locator
      *  GroupPresLocator(whole_manifold, 0) this is coverHomology(rep).
      *
      *  @return the groups H_0, ..., H_n of the degree d cover, where n is
@@ -2078,6 +2167,78 @@ public:
      */
     std::vector<AbelianGroup> coverHomology(const GroupPresLocator& g,
         const std::vector<std::vector<unsigned long>>& rep) const;
+
+    /**
+     *  The boundary of a cell lifted to the universal cover, in the
+     *  coordinate system of a new presentation locator \a g of the whole
+     *  manifold (STD_coord, DUAL_coord or MIX_coord, with any corner).
+     *
+     *  Each cell is lifted so that its base point lies over the base
+     *  point of groupPresentation(g) along the maximal tree; see
+     *  LiftedFace for how to read the answer.  This makes the cellular
+     *  chain complex of the universal cover a complex of free modules
+     *  over the group ring of groupPresentation(g), with the cells of
+     *  the chain complex (in the same order and orientations) as a basis.
+     *  Summing the signs of the faces of a cell gives the column of
+     *  integerChainComplex() for that cell.
+     *
+     *  @param g a new locator of the whole manifold, in STD_coord,
+     *   DUAL_coord or MIX_coord.
+     *  @param k the dimension of the cell, from 1 to the dimension of
+     *   the manifold.
+     *  @param cell the index of the cell in the chain complex.
+     *  @throws InvalidArgument if \a g describes no such presentation,
+     *   or \a k or \a cell is out of range.
+     */
+    const std::vector<LiftedFace>& liftedBoundary(const GroupPresLocator& g,
+        unsigned long k, unsigned long cell) const;
+
+    /**
+     *  The boundary map C_k -> C_{k-1} of the cellular chain complex of
+     *  the cover given by a permutation representation of
+     *  groupPresentation(g), with the conventions of
+     *  coverHomology(const GroupPresLocator&, ...).  The cell c on sheet
+     *  i has index c * d + i, where d is the degree.
+     *
+     *  @throws InvalidArgument as for coverHomology(), or if \a k is
+     *   larger than the dimension of the manifold.
+     */
+    MatrixInt coverBoundaryMap(const GroupPresLocator& g,
+        const std::vector<std::vector<unsigned long>>& rep,
+        unsigned long k) const;
+
+    /**
+     *  The homology of the finite abelian cover of the manifold given by
+     *  a homomorphism phi from H_1 to a finite abelian group
+     *  A = Z_{n_1} + ... + Z_{n_r}, together with the action of the deck
+     *  group A, the covering projection and the transfer.  See
+     *  AbelianCover.
+     *
+     *  The homomorphism is given on the Smith normal form generators of
+     *  H_1 = markedGroup(GroupLocator(1, coVariant, hcs, 0)), in the order
+     *  of MarkedAbelianGroup::snfRep(): the torsion generators first and
+     *  then the free ones.  It is pulled back to the fundamental group
+     *  with hurewiczMap(), and the cover is built from the lifted cells
+     *  of hcs (see liftedBoundary()).
+     *
+     *  If phi is not onto, the cover is disconnected (see
+     *  AbelianCover::components).  The chain complexes of the cover have
+     *  |A| times as many cells as those of the manifold, and their Smith
+     *  normal forms are computed densely, so keep |A| times the number of
+     *  cells to a few thousand.
+     *
+     *  @param hcs STD_coord, DUAL_coord or MIX_coord.
+     *  @param invariants n_1, ..., n_r, each positive.
+     *  @param images images[j][i] is the i-th coordinate (mod n_i) of
+     *   the image of the j-th SNF generator of H_1.
+     *  @throws InvalidArgument if the manifold is not connected, hcs is
+     *   not one of the three systems above, the sizes are wrong, or the
+     *   images do not define a homomorphism (a torsion generator of
+     *   order d must go to an element killed by d).
+     */
+    AbelianCover abelianCover(homology_coordinate_system hcs,
+        const std::vector<unsigned long>& invariants,
+        const std::vector<std::vector<long>>& images) const;
 
     /**
      *  Describes the homomorphisms between the presentations given by
@@ -2282,7 +2443,8 @@ inline CellularData::CellularData(const CellularData& g) :
         bcLabel(g.bcLabel), icLabel(g.icLabel),
         pi1Complexes(g.pi1Complexes),
         pi1Presentations(g.pi1Presentations),
-        hurewiczMaps(detail::cloneMap(g.hurewiczMaps)) {
+        hurewiczMaps(detail::cloneMap(g.hurewiczMaps)),
+        liftCache(g.liftCache) {
     std::copy(g.numStandardCells, g.numStandardCells + 5, numStandardCells);
     std::copy(g.numDualCells, g.numDualCells + 5, numDualCells);
     std::copy(g.numMixCells, g.numMixCells + 5, numMixCells);

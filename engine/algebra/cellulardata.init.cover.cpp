@@ -63,6 +63,7 @@
 #include <map>
 #include <memory>
 #include <numeric>
+#include <tuple>
 #include <type_traits>
 #include <vector>
 
@@ -441,6 +442,194 @@ std::vector<AbelianGroup> CellularData::coverHomology(
     return coverHomologyFrom(wordles, rep, deg);
 }
 
+std::vector<MatrixInt> CellularData::coverBoundaries(const Lifts& l,
+        homology_coordinate_system hcs,
+        const std::vector<std::vector<unsigned long>>& rep,
+        size_t deg) const {
+    unsigned long aDim = (tri3 ? 3 : 4);
+    std::vector<unsigned long> count(aDim + 1);
+    for (unsigned long k = 0; k <= aDim; ++k)
+        count[k] = cellCount(ChainComplexLocator(k, hcs));
+    std::vector<MatrixInt> bd(aDim + 2);
+    bd[0] = MatrixInt(0, count[0] * deg);
+    bd[aDim + 1] = MatrixInt(count[aDim] * deg, 0);
+    // Words recur often, so remember their actions.
+    std::map<std::vector<std::pair<unsigned long, long>>,
+        std::vector<unsigned long>> seen;
+    for (unsigned long k = 1; k <= aDim; ++k) {
+        MatrixInt m(count[k - 1] * deg, count[k] * deg);
+        for (unsigned long c = 0; c < count[k]; ++c)
+            for (const auto& f : l.bd[k][c]) {
+                std::vector<std::pair<unsigned long, long>> key;
+                for (const auto& t : f.word.terms())
+                    key.emplace_back(t.generator, t.exponent);
+                auto it = seen.find(key);
+                if (it == seen.end())
+                    it = seen.emplace(std::move(key),
+                        actOn(f.word, rep, deg)).first;
+                const auto& img = it->second;
+                // The lift of c on sheet i has this face on sheet img[i].
+                for (size_t i = 0; i < deg; ++i)
+                    m(f.cell * deg + img[i], c * deg + i) += f.sign;
+            }
+        bd[k] = std::move(m);
+    }
+    return bd;
+}
+
+const CellularData::Lifts* CellularData::lifts(
+        const GroupPresLocator& g) const {
+    if (! g.hcs || (*g.hcs != STD_coord && *g.hcs != DUAL_coord &&
+            *g.hcs != MIX_coord))
+        return nullptr;
+    const Pi1Data* P = pi1Data(g);
+    if (! P)
+        return nullptr;
+    GroupPresLocator key(*g.hcs, whole_manifold, std::nullopt, P->corner);
+    auto it = liftCache.find(key);
+    if (it != liftCache.end())
+        return it->second.get();
+
+    homology_coordinate_system hcs = *g.hcs;
+    unsigned long aDim = (tri3 ? 3 : 4);
+    auto ans = std::make_shared<Lifts>();
+    if (hcs == DUAL_coord) {
+        // The existing DUAL_coord wordles, for the generators of P.  These
+        // read their words backwards (see coverHomologyFrom()), so we
+        // reverse them.
+        auto wordleSet = [&](const auto& tri) {
+            constexpr int n = std::remove_cvref_t<decltype(tri)>::dimension;
+            auto cross = [&](const Simplex<n>* s, int a) {
+                GroupExpression w;
+                auto F = s->template face<n - 1>(a);
+                if (F->isBoundary())
+                    return w;
+                auto pos = std::lower_bound(dcIx[1].begin(), dcIx[1].end(),
+                    F->index());
+                long gen = P->gen[pos - dcIx[1].begin()];
+                if (gen >= 0) {
+                    const auto& e0 = F->embedding(0);
+                    bool forward = (e0.simplex() == s && e0.face() == a);
+                    w.addTermLast(gen, forward ? 1 : -1);
+                }
+                return w;
+            };
+            return dualWordles<n>(tri, cross);
+        };
+        auto owned = (tri3 ? wordleSet(*tri3) : wordleSet(*tri4));
+        ans->bd.assign(aDim + 1, {});
+        for (unsigned long k = 1; k <= aDim; ++k) {
+            ans->bd[k].resize(numDualCells[k]);
+            for (const auto& [idx, data] : owned[k - 1]->grid()) {
+                GroupExpression w;
+                const auto& terms = data.trans.terms();
+                for (auto t = terms.rbegin(); t != terms.rend(); ++t)
+                    w.addTermLast(t->generator, t->exponent);
+                w.simplify();
+                ans->bd[k][idx.entry(0)].push_back({ data.cellNo,
+                    int(data.sig), std::move(w) });
+            }
+        }
+    } else {
+        buildLifts(*P, ans->bd);
+        // The lifts use canonical orientations.  Find the orientation
+        // o(c) = +1 or -1 of each cell that turns them into those of the
+        // stored chain complex: stored(tau, c) = o(tau) o(c) canon(tau, c).
+        std::vector<std::vector<int>> o(aDim + 1);
+        std::vector<MatrixInt> canon(aDim + 1);
+        std::vector<const MatrixInt*> stored(aDim + 1, nullptr);
+        for (unsigned long k = 0; k <= aDim; ++k)
+            o[k].assign(cellCount(ChainComplexLocator(k, hcs)), 0);
+        // Constraints: (k, c) -- r --> (k-1, tau) with o(tau) = r o(c).
+        std::vector<std::vector<std::vector<std::tuple<unsigned long,
+            unsigned long, int>>>> adj(aDim + 1);
+        for (unsigned long k = 0; k <= aDim; ++k)
+            adj[k].resize(o[k].size());
+        for (unsigned long k = 1; k <= aDim; ++k) {
+            stored[k] = integerChainComplex(ChainComplexLocator(k, hcs));
+            canon[k] = MatrixInt(o[k - 1].size(), o[k].size());
+            for (unsigned long c = 0; c < o[k].size(); ++c)
+                for (const auto& f : ans->bd[k][c])
+                    canon[k](f.cell, c) += f.sign;
+            const MatrixInt& B = *stored[k];
+            const MatrixInt& C = canon[k];
+            if (B.rows() != C.rows() || B.columns() != C.columns())
+                throw ImpossibleScenario("CellularData: the lifted cells "
+                    "do not match the chain complex");
+            for (unsigned long r = 0; r < B.rows(); ++r)
+                for (unsigned long c = 0; c < B.columns(); ++c) {
+                    if (B(r, c) == C(r, c) && B(r, c) == 0)
+                        continue;
+                    int rel;
+                    if (B(r, c) == C(r, c))
+                        rel = 1;
+                    else if (B(r, c) == -C(r, c))
+                        rel = -1;
+                    else
+                        throw ImpossibleScenario("CellularData: the lifted "
+                            "cells do not match the chain complex");
+                    adj[k][c].emplace_back(k - 1, r, rel);
+                    adj[k - 1][r].emplace_back(k, c, rel);
+                }
+        }
+        for (unsigned long k0 = 0; k0 <= aDim; ++k0)
+            for (unsigned long c0 = 0; c0 < o[k0].size(); ++c0) {
+                if (o[k0][c0])
+                    continue;
+                o[k0][c0] = 1;
+                std::vector<std::pair<unsigned long, unsigned long>> queue {
+                    { k0, c0 } };
+                for (size_t q = 0; q < queue.size(); ++q) {
+                    auto [k, c] = queue[q];
+                    for (auto [k2, c2, rel] : adj[k][c]) {
+                        int want = rel * o[k][c];
+                        if (! o[k2][c2]) {
+                            o[k2][c2] = want;
+                            queue.emplace_back(k2, c2);
+                        } else if (o[k2][c2] != want)
+                            throw ImpossibleScenario("CellularData: the "
+                                "lifted cells have inconsistent "
+                                "orientations");
+                    }
+                }
+            }
+        for (unsigned long k = 1; k <= aDim; ++k)
+            for (unsigned long c = 0; c < o[k].size(); ++c)
+                for (auto& f : ans->bd[k][c])
+                    f.sign *= o[k][c] * o[k - 1][f.cell];
+    }
+    return liftCache.emplace(key, std::move(ans)).first->second.get();
+}
+
+const std::vector<CellularData::LiftedFace>& CellularData::liftedBoundary(
+        const GroupPresLocator& g, unsigned long k,
+        unsigned long cell) const {
+    const Lifts* l = lifts(g);
+    if (! l)
+        throw InvalidArgument("liftedBoundary(): the locator must describe "
+            "the fundamental group of the whole manifold in STD_coord, "
+            "DUAL_coord or MIX_coord");
+    if (k < 1 || k >= l->bd.size())
+        throw InvalidArgument("liftedBoundary(): no such dimension");
+    if (cell >= l->bd[k].size())
+        throw InvalidArgument("liftedBoundary(): no such cell");
+    return l->bd[k][cell];
+}
+
+MatrixInt CellularData::coverBoundaryMap(const GroupPresLocator& g,
+        const std::vector<std::vector<unsigned long>>& rep,
+        unsigned long k) const {
+    const Lifts* l = lifts(g);
+    if (! l)
+        throw InvalidArgument("coverBoundaryMap(): the locator must "
+            "describe the fundamental group of the whole manifold in "
+            "STD_coord, DUAL_coord or MIX_coord");
+    size_t deg = checkRep(pi1Data(g)->pres, rep, "groupPresentation(g)");
+    if (k > (tri3 ? 3u : 4u))
+        throw InvalidArgument("coverBoundaryMap(): no such dimension");
+    return coverBoundaries(*l, *g.hcs, rep, deg)[k];
+}
+
 std::vector<AbelianGroup> CellularData::coverHomology(
         const GroupPresLocator& g,
         const std::vector<std::vector<unsigned long>>& rep) const {
@@ -450,64 +639,159 @@ std::vector<AbelianGroup> CellularData::coverHomology(
                 "manifold has covers here");
         return coverHomology(rep);
     }
-    if (*g.hcs != STD_coord && *g.hcs != DUAL_coord && *g.hcs != MIX_coord)
-        throw InvalidArgument("coverHomology(): only the whole manifold "
-            "has covers here");
-    const Pi1Data* P = pi1Data(g);
-    if (! P)
-        throw InvalidArgument("coverHomology(): the locator describes no "
-            "fundamental group");
-    size_t deg = checkRep(P->pres, rep, "groupPresentation(g)");
+    const Lifts* l = lifts(g);
+    if (! l)
+        throw InvalidArgument("coverHomology(): the locator must describe "
+            "the fundamental group of the whole manifold in STD_coord, "
+            "DUAL_coord or MIX_coord");
+    size_t deg = checkRep(pi1Data(g)->pres, rep, "groupPresentation(g)");
+    auto bd = coverBoundaries(*l, *g.hcs, rep, deg);
+    std::vector<AbelianGroup> ans;
+    for (size_t k = 0; k + 1 < bd.size(); ++k)
+        ans.emplace_back(bd[k], bd[k + 1]);
+    return ans;
+}
 
-    // Pull the representation back to the DUAL_coord presentation with the
-    // same corner, along the canonical map.
-    GroupPresLocator dualLoc(DUAL_coord, whole_manifold, std::nullopt,
-        P->corner);
-    const Pi1Data* D = pi1Data(dualLoc);
-    const HomGroupPresentation* psi = homGroupPresentation(
-        HomGroupPresLocator(dualLoc, g));
-    if (! D || ! psi)
-        throw ImpossibleScenario("coverHomology(): no map from DUAL_coord");
-    // The wordles below follow the conventions of coverPresentation(),
-    // whose words are read backwards and whose permutations act the other
-    // way; so each DUAL_coord generator gets the inverse of the action of
-    // its image.
-    std::vector<std::vector<unsigned long>> back;
-    for (size_t x = 0; x < D->pres.countGenerators(); ++x) {
-        auto img = actOn(psi->evaluate(x), rep, deg);
-        std::vector<unsigned long> inv(deg);
-        for (size_t i = 0; i < deg; ++i)
-            inv[img[i]] = i;
-        back.push_back(std::move(inv));
+CellularData::AbelianCover CellularData::abelianCover(
+        homology_coordinate_system hcs,
+        const std::vector<unsigned long>& invariants,
+        const std::vector<std::vector<long>>& images) const {
+    if (hcs != STD_coord && hcs != DUAL_coord && hcs != MIX_coord)
+        throw InvalidArgument("abelianCover(): the coordinate system must "
+            "be STD_coord, DUAL_coord or MIX_coord");
+    GroupPresLocator loc(hcs);
+    const Lifts* l = lifts(loc);
+    const HomMarkedAbelianGroup* hur = hurewiczMap(loc);
+    const MarkedAbelianGroup* h1 = markedGroup(GroupLocator(1, coVariant,
+        hcs, 0));
+    if (! l || ! hur || ! h1)
+        throw InvalidArgument("abelianCover(): the manifold must be "
+            "connected");
+    size_t r = invariants.size();
+    for (auto x : invariants)
+        if (x == 0)
+            throw InvalidArgument("abelianCover(): the invariants must be "
+                "positive");
+    if (images.size() != h1->snfRank())
+        throw InvalidArgument("abelianCover(): one image is needed for "
+            "each SNF generator of H_1");
+    for (const auto& im : images)
+        if (im.size() != r)
+            throw InvalidArgument("abelianCover(): each image needs one "
+                "coordinate for each invariant");
+    // Reduce the images, and check that they define a homomorphism.
+    std::vector<std::vector<unsigned long>> img(images.size(),
+        std::vector<unsigned long>(r));
+    for (size_t j = 0; j < images.size(); ++j)
+        for (size_t i = 0; i < r; ++i) {
+            long m = long(invariants[i]);
+            img[j][i] = ((images[j][i] % m) + m) % m;
+        }
+    for (size_t j = 0; j < h1->countInvariantFactors(); ++j)
+        for (size_t i = 0; i < r; ++i) {
+            Integer x = h1->invariantFactor(j) * Integer(img[j][i]);
+            if (x % Integer(invariants[i]) != 0)
+                throw InvalidArgument("abelianCover(): the images do not "
+                    "define a homomorphism on the torsion of H_1");
+        }
+
+    // The sheets are the elements of A, in mixed radix.
+    size_t deg = 1;
+    std::vector<size_t> stride(r);
+    for (size_t i = 0; i < r; ++i) {
+        stride[i] = deg;
+        deg *= invariants[i];
+    }
+    auto coords = [&](size_t a) {
+        std::vector<unsigned long> ans(r);
+        for (size_t i = 0; i < r; ++i)
+            ans[i] = (a / stride[i]) % invariants[i];
+        return ans;
+    };
+    auto add = [&](size_t a, const std::vector<unsigned long>& v) {
+        auto c = coords(a);
+        size_t ans = 0;
+        for (size_t i = 0; i < r; ++i)
+            ans += ((c[i] + v[i]) % invariants[i]) * stride[i];
+        return ans;
+    };
+
+    // phi on the generators of the presentation, through the Hurewicz map.
+    const Pi1Data* P = pi1Data(loc);
+    const MatrixInt& H = hur->definingMatrix();
+    std::vector<std::vector<unsigned long>> phi;
+    for (size_t x = 0; x < P->pres.countGenerators(); ++x) {
+        Vector<Integer> cyc(H.rows());
+        for (size_t i = 0; i < H.rows(); ++i)
+            cyc[i] = H(i, x);
+        Vector<Integer> snf = h1->snfRep(cyc);
+        std::vector<unsigned long> v(r, 0);
+        for (size_t i = 0; i < r; ++i) {
+            Integer m(invariants[i]);
+            Integer sum = 0;
+            for (size_t j = 0; j < snf.size(); ++j)
+                sum += snf[j] * Integer(img[j][i]);
+            sum %= m;
+            if (sum < 0)
+                sum += m;
+            v[i] = sum.longValue();
+        }
+        phi.push_back(std::move(v));
+    }
+    std::vector<std::vector<unsigned long>> rep;
+    for (const auto& v : phi) {
+        std::vector<unsigned long> p(deg);
+        for (size_t a = 0; a < deg; ++a)
+            p[a] = add(a, v);
+        rep.push_back(std::move(p));
     }
 
-    // The DUAL_coord wordles for that presentation: a facet not in its
-    // maximal tree is a generator, oriented from embedding(0) to
-    // embedding(1), as the DUAL_coord 1-cells are.
-    auto wordleSet = [&](const auto& tri) {
-        constexpr int n = std::remove_cvref_t<decltype(tri)>::dimension;
-        auto cross = [&](const Simplex<n>* s, int a) {
-            GroupExpression w;
-            auto F = s->template face<n - 1>(a);
-            if (F->isBoundary())
-                return w;
-            auto it = std::lower_bound(dcIx[1].begin(), dcIx[1].end(),
-                F->index());
-            long gen = D->gen[it - dcIx[1].begin()];
-            if (gen >= 0) {
-                const auto& e0 = F->embedding(0);
-                bool forward = (e0.simplex() == s && e0.face() == a);
-                w.addTermLast(gen, forward ? 1 : -1);
+    AbelianCover ans;
+    ans.invariants = invariants;
+    // The image of phi, by closing {0} under the generators.
+    {
+        std::vector<char> hit(deg, 0);
+        std::vector<size_t> queue { 0 };
+        hit[0] = 1;
+        for (size_t q = 0; q < queue.size(); ++q)
+            for (const auto& p : rep)
+                if (! hit[p[queue[q]]]) {
+                    hit[p[queue[q]]] = 1;
+                    queue.push_back(p[queue[q]]);
+                }
+        ans.components = deg / queue.size();
+    }
+
+    auto bd = coverBoundaries(*l, hcs, rep, deg);
+    unsigned long aDim = (tri3 ? 3 : 4);
+    for (unsigned long k = 0; k <= aDim; ++k)
+        ans.homology.emplace_back(bd[k], bd[k + 1]);
+    for (unsigned long k = 0; k <= aDim; ++k) {
+        unsigned long cells = cellCount(ChainComplexLocator(k, hcs));
+        const MarkedAbelianGroup& Hk = ans.homology[k];
+        std::vector<HomMarkedAbelianGroup> deckK;
+        for (size_t i = 0; i < r; ++i) {
+            std::vector<unsigned long> e(r, 0);
+            e[i] = 1;
+            MatrixInt m(cells * deg, cells * deg);
+            for (unsigned long c = 0; c < cells; ++c)
+                for (size_t a = 0; a < deg; ++a)
+                    m(c * deg + add(a, e), c * deg + a) = 1;
+            deckK.emplace_back(Hk, Hk, std::move(m));
+        }
+        ans.deck.push_back(std::move(deckK));
+        const MarkedAbelianGroup* base = markedGroup(GroupLocator(k,
+            coVariant, hcs, 0));
+        MatrixInt pr(cells, cells * deg), tr(cells * deg, cells);
+        for (unsigned long c = 0; c < cells; ++c)
+            for (size_t a = 0; a < deg; ++a) {
+                pr(c, c * deg + a) = 1;
+                tr(c * deg + a, c) = 1;
             }
-            return w;
-        };
-        return dualWordles<n>(tri, cross);
-    };
-    auto owned = (tri3 ? wordleSet(*tri3) : wordleSet(*tri4));
-    std::vector<const ccMapType*> wordles;
-    for (const auto& w : owned)
-        wordles.push_back(w.get());
-    return coverHomologyFrom(wordles, back, deg);
+        ans.projection.emplace_back(Hk, *base, std::move(pr));
+        ans.transfer.emplace_back(*base, Hk, std::move(tr));
+    }
+    return ans;
 }
 
 } // namespace regina

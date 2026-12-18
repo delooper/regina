@@ -80,6 +80,8 @@
 #include <array>
 #include <bit>
 #include <map>
+#include <optional>
+#include <tuple>
 #include <vector>
 
 #include "algebra/cellulardata.h"
@@ -1850,11 +1852,423 @@ struct CellularData::Pi1Impl {
         out = compose(down(R.hcs, R.corner), f);
         return true;
     }
+
+    // ------------------------------------------------------------------
+    // Cells lifted to the universal cover (STD_coord and MIX_coord)
+    // ------------------------------------------------------------------
+    //
+    // Every cell of STD_coord or MIX_coord is the image of a cell inside
+    // one top simplex s (its "home"), and so is all of its boundary.  We
+    // give each cell a base point (a 0-cell of its closure, chosen from
+    // the cell alone), and lift it to the universal cover so that its base
+    // point lies over the tree lift.  Then a face tau of the cell sigma
+    // appears in the boundary of the lift of sigma at the translate given
+    // by the word of any path, inside s, from the base point of sigma to
+    // the base point of that copy of tau.  Since s is contractible and its
+    // 2-cells are 2-cells of the complex, this word does not depend on
+    // the path, as an element of pi_1.
+    //
+    // The orientations used here are canonical ones, not those of the
+    // chain complexes: a simplex (or an ideal cell) is oriented by the
+    // order of its vertices in the face's own vertex numbering, and a cube
+    // C(tau, rho) by ordering its coordinates rho \ tau as rho numbers
+    // its vertices.  The caller compares these with the stored chain
+    // complexes and fixes the signs.
+    //
+    // Local points of s are numbered as follows.  STD_coord: vertex a is
+    // a (for 0 <= a <= n), and the ideal point near vertex a on the edge
+    // to b is pointBase + (n+1)a + b.  MIX_coord: the barycentre of the
+    // face with vertex set mask is mask, and ideal points are as before.
+
+    static constexpr unsigned pointBase = ALL + 1;
+    static unsigned ptNode(int a, int b) {
+        return pointBase + (n + 1) * a + b;
+    }
+    static constexpr unsigned nodeCount = pointBase + (n + 1) * (n + 1);
+
+    /**
+     * The local point of s at vertex a, or (if a is ideal) near a on the
+     * edge towards b.
+     */
+    unsigned cornerNode(homology_coordinate_system hcs, const Simplex<n>* s,
+            int a, int b) const {
+        if (s->vertex(a)->isIdeal())
+            return ptNode(a, b);
+        return (hcs == STD_coord ? unsigned(a) : (1u << a));
+    }
+
+    struct LocalEdge {
+        unsigned from, to;   // local points
+        unsigned long cell;  // the 1-cell
+        int dir;             // +1 if the 1-cell runs from -> to
+    };
+
+    std::vector<LocalEdge> localEdges(homology_coordinate_system hcs,
+            const Simplex<n>* s) const {
+        std::vector<LocalEdge> ans;
+        bool mix = (hcs == MIX_coord);
+        if (! mix) {
+            for (int a = 0; a <= n; ++a)
+                for (int b = a + 1; b <= n; ++b) {
+                    int en = edgeNum(a, b);
+                    ans.push_back({ cornerNode(hcs, s, a, b),
+                        cornerNode(hcs, s, b, a),
+                        mustPos(cd.nicIx[1], s->edge(en)->index()),
+                        s->edgeMapping(en)[0] == a ? 1 : -1 });
+                }
+        } else {
+            for (unsigned R = 1; R <= ALL; ++R) {
+                if (std::popcount(R) < 2)
+                    continue;
+                for (int x = 0; x <= n; ++x) {
+                    if (! (R & (1u << x)))
+                        continue;
+                    unsigned T = R & ~(1u << x);
+                    auto [idx, up] = mix1(s, T, R);
+                    unsigned lo;
+                    if (std::popcount(T) == 1 &&
+                            s->vertex(std::countr_zero(T))->isIdeal())
+                        lo = ptNode(std::countr_zero(T), x);
+                    else
+                        lo = T;
+                    ans.push_back({ lo, R, idx, up ? 1 : -1 });
+                }
+            }
+        }
+        // The ideal arcs, in each triangle at each ideal vertex.
+        for (unsigned F = 1; F <= ALL; ++F) {
+            if (std::popcount(F) != 3)
+                continue;
+            Perm<n + 1> Q = faceMap(s, F);
+            size_t fidx;
+            MixCubes<n>::faceOf(s, F, fidx);
+            for (int lv = 0; lv < 3; ++lv) {
+                int v = Q[lv];
+                if (! s->vertex(v)->isIdeal())
+                    continue;
+                ans.push_back({ ptNode(v, Q[(lv + 2) % 3]),
+                    ptNode(v, Q[(lv + 1) % 3]),
+                    mix ? mixArc(fidx, lv) : stdArc(fidx, lv), 1 });
+            }
+        }
+        return ans;
+    }
+
+    /**
+     * For each local point of s: the word, in the generators of d, of a
+     * path inside s from a fixed local point to it.  Points that do not
+     * exist are left with no value.
+     */
+    std::vector<std::optional<GroupExpression>> localWords(
+            homology_coordinate_system hcs, const Simplex<n>* s,
+            const Pi1Data& d) const {
+        auto edges = localEdges(hcs, s);
+        std::vector<std::vector<std::pair<size_t, bool>>> adj(nodeCount);
+        for (size_t i = 0; i < edges.size(); ++i) {
+            adj[edges[i].from].emplace_back(i, true);
+            adj[edges[i].to].emplace_back(i, false);
+        }
+        std::vector<std::optional<GroupExpression>> w(nodeCount);
+        unsigned root = edges.front().from;
+        w[root] = GroupExpression();
+        std::vector<unsigned> queue { root };
+        for (size_t q = 0; q < queue.size(); ++q) {
+            unsigned u = queue[q];
+            for (auto [i, forward] : adj[u]) {
+                const auto& e = edges[i];
+                unsigned v = (forward ? e.to : e.from);
+                if (w[v])
+                    continue;
+                GroupExpression x = *w[u];
+                if (d.gen[e.cell] >= 0)
+                    x.addTermLast(d.gen[e.cell], forward ? e.dir : -e.dir);
+                w[v] = std::move(x);
+                queue.push_back(v);
+            }
+        }
+        return w;
+    }
+
+    /**
+     * The sign of the permutation taking the sequence seq of vertices of
+     * s to the sequence ref (which holds the same vertices).
+     */
+    static int relSign(const std::vector<int>& seq,
+            const std::vector<int>& ref) {
+        std::vector<int> pos;
+        for (int x : seq)
+            pos.push_back(int(std::find(ref.begin(), ref.end(), x) -
+                ref.begin()));
+        return sortSign(pos);
+    }
+
+    /**
+     * The vertices of s in the face spanned by mask, in the face's own
+     * order.
+     */
+    static std::vector<int> faceOrder(const Simplex<n>* s, unsigned mask) {
+        Perm<n + 1> m = faceMap(s, mask);
+        std::vector<int> ans;
+        for (int j = 0; j < std::popcount(mask); ++j)
+            ans.push_back(m[j]);
+        return ans;
+    }
+
+    /**
+     * One face of a cell, seen inside the home simplex of the cell.
+     */
+    struct LocalFace {
+        unsigned long cell;  // index in the chain complex
+        int sign;            // canonical incidence sign
+        unsigned base;       // the face's base point, as a local point
+    };
+
+    /**
+     * A cell seen inside its home simplex: its base point and its faces.
+     */
+    struct LocalCell {
+        const Simplex<n>* s;
+        unsigned base;
+        std::vector<LocalFace> faces;
+    };
+
+    // The ideal (k-1)-cell at vertex v of the k-face of s spanned by
+    // mask: its index, its base point and its canonical vertex order.
+    std::tuple<unsigned long, unsigned, std::vector<int>> idealCell(
+            homology_coordinate_system hcs, const Simplex<n>* s,
+            unsigned mask, int v) const {
+        int k = std::popcount(mask) - 1;
+        size_t fidx;
+        MixCubes<n>::faceOf(s, mask, fidx);
+        std::vector<int> ord = faceOrder(s, mask);
+        int lv = int(std::find(ord.begin(), ord.end(), v) - ord.begin());
+        std::vector<int> rest;
+        for (int x : ord)
+            if (x != v)
+                rest.push_back(x);
+        unsigned long base = (hcs == STD_coord ? cd.nicIx[k - 1].size() :
+            mc.nonIdealCount(k - 1));
+        unsigned long idx = base + mustPos(cd.icIx[k - 1],
+            (k + 1) * fidx + lv);
+        return { idx, ptNode(v, rest.front()), rest };
+    }
+
+    /**
+     * The STD_coord or MIX_coord k-cell with the given index (k >= 1),
+     * seen inside its home simplex.
+     */
+    LocalCell localCell(homology_coordinate_system hcs, int k,
+            unsigned long idx) const {
+        LocalCell c;
+        bool mix = (hcs == MIX_coord);
+        unsigned long nonIdeal = (mix ? mc.nonIdealCount(k) :
+            cd.nicIx[k].size());
+        if (idx >= nonIdeal) {
+            // An ideal cell: the link of vertex lv of a (k+1)-face F.
+            unsigned long code = cd.icIx[k][idx - nonIdeal];
+            unsigned long fidx = code / (k + 2);
+            int lv = int(code % (k + 2));
+            auto [s, V] = home(k + 1, fidx);
+            c.s = s;
+            unsigned F = imageMask(V, (1u << (k + 2)) - 1);
+            int v = V[lv];
+            std::vector<int> w;
+            for (int j = 0; j <= k + 1; ++j)
+                if (j != lv)
+                    w.push_back(V[j]);
+            c.base = ptNode(v, w.front());
+            for (int j = 0; j <= k; ++j) {
+                unsigned G = F & ~(1u << w[j]);
+                if (k == 1) {
+                    // The ideal points at the ends of an ideal arc.
+                    int other = w[1 - j];
+                    unsigned long pt = (mix ? mixPoint(s, v, other) :
+                        stdPoint(s, v, other));
+                    c.faces.push_back({ pt, (j % 2 ? -1 : 1),
+                        ptNode(v, other) });
+                    continue;
+                }
+                auto [fi, fb, ford] = idealCell(hcs, s, G, v);
+                std::vector<int> induced;
+                for (int x : w)
+                    if (x != w[j])
+                        induced.push_back(x);
+                c.faces.push_back({ fi,
+                    (j % 2 ? -1 : 1) * relSign(induced, ford), fb });
+            }
+            return c;
+        }
+
+        if (! mix) {
+            unsigned long fidx = cd.nicIx[k][idx];
+            auto [s, V] = home(k, fidx);
+            c.s = s;
+            std::vector<int> u;
+            for (int j = 0; j <= k; ++j)
+                u.push_back(V[j]);
+            unsigned F = imageMask(V, (1u << (k + 1)) - 1);
+            c.base = cornerNode(hcs, s, u[0], u[1]);
+            for (int i = 0; i <= k; ++i) {
+                int sgn = (i % 2 ? -1 : 1);
+                if (k == 1) {
+                    int x = u[1 - i];
+                    if (! s->vertex(x)->isIdeal())
+                        c.faces.push_back({ stdVertex(s->vertex(x)->index()),
+                            sgn, unsigned(x) });
+                } else {
+                    unsigned G = F & ~(1u << u[i]);
+                    size_t gidx;
+                    MixCubes<n>::faceOf(s, G, gidx);
+                    std::vector<int> gord = faceOrder(s, G);
+                    std::vector<int> induced;
+                    for (int x : u)
+                        if (x != u[i])
+                            induced.push_back(x);
+                    c.faces.push_back({ mustPos(cd.nicIx[k - 1], gidx),
+                        sgn * relSign(induced, gord),
+                        cornerNode(hcs, s, gord[0], gord[1]) });
+                }
+                if (s->vertex(u[i])->isIdeal()) {
+                    // The truncation face at u[i].
+                    auto [fi, fb, ford] = idealCell(hcs, s, F, u[i]);
+                    c.faces.push_back({ fi, -sgn, fb });
+                }
+            }
+            return c;
+        }
+
+        // A MIX_coord cube C(T, R) inside s.
+        int t = mc.tauDim(k, idx);
+        int d = k + t;
+        unsigned long off = idx - mc.blockOffset(k, t);
+        unsigned long per = binomial(d + 1, t + 1);
+        unsigned long rho = cd.nicIx[d][off / per];
+        int local = int(off % per);
+        auto [s, V] = home(d, rho);
+        c.s = s;
+        unsigned tauL = 0;
+        dispatch<n>(d, [&](auto dc) {
+            constexpr int dd = decltype(dc)::value;
+            if constexpr (dd >= 1)
+                dispatch<dd - 1>(t, [&](auto tc) {
+                    constexpr int tt = decltype(tc)::value;
+                    Perm<dd + 1> p = FaceNumbering<dd, tt>::ordering(local);
+                    for (int j = 0; j <= tt; ++j)
+                        tauL |= (1u << p[j]);
+                });
+        });
+        unsigned T = imageMask(V, tauL);
+        unsigned R = imageMask(V, (1u << (d + 1)) - 1);
+        unsigned long check;
+        int fs;
+        if (! mc.cell(s, T, R, check, fs) || check != idx)
+            fail("a cube does not match its index");
+        // The base point of a cube C(T', R') inside s.
+        auto cubeBase = [&](unsigned Tq, unsigned Rq) -> unsigned {
+            if (std::popcount(Tq) == 1) {
+                int a = std::countr_zero(Tq);
+                if (s->vertex(a)->isIdeal()) {
+                    for (int x : faceOrder(s, Rq))
+                        if (x != a)
+                            return ptNode(a, x);
+                }
+            }
+            return Tq;
+        };
+        c.base = cubeBase(T, R);
+        bool truncated = (t == 0 &&
+            s->vertex(std::countr_zero(T))->isIdeal());
+        std::vector<int> A;
+        for (int a = 0; a <= n; ++a)
+            if ((R & ~T) & (1u << a))
+                A.push_back(a);
+        for (size_t i = 0; i < A.size(); ++i) {
+            int a = A[i];
+            // The geometric boundary of the cube I^A with its coordinates
+            // in the order of s: sum_i (-1)^i ({x_{a_i} = 1} - {x_{a_i} = 0}),
+            // i from 0; and fs converts to the canonical orientation.
+            int sgn = (i % 2 ? -1 : 1) * fs;
+            unsigned long fi;
+            int ffs;
+            if (! mc.cell(s, T | (1u << a), R, fi, ffs))
+                fail("a cube face is missing");
+            c.faces.push_back({ fi, sgn * ffs, cubeBase(T | (1u << a), R) });
+            unsigned Rl = R & ~(1u << a);
+            if (Rl == T && truncated)
+                continue; // the corner that the truncation cuts off
+            if (! mc.cell(s, T, Rl, fi, ffs))
+                fail("a cube face is missing");
+            c.faces.push_back({ fi, -sgn * ffs, cubeBase(T, Rl) });
+        }
+        if (truncated) {
+            int a0 = std::countr_zero(T);
+            auto [fi, fb, ford] = idealCell(hcs, s, R, a0);
+            std::vector<int> sOrder;
+            for (int a : A)
+                sOrder.push_back(a);
+            // The cut-off corner {sum x = epsilon}, as the simplex on the
+            // points near a0, has the outward normal -(1, ..., 1), which
+            // makes it negatively oriented in the order of s.
+            c.faces.push_back({ fi, -fs * relSign(sOrder, ford), fb });
+        }
+        return c;
+    }
+
+    /**
+     * The lifts of all cells of STD_coord or MIX_coord, for the
+     * presentation d, with canonical signs.  lifts[k][c] lists the faces
+     * of the k-cell c, for 1 <= k <= n.
+     */
+    void buildLifts(const Pi1Data& d,
+            std::vector<std::vector<std::vector<LiftedFace>>>& lifts) const {
+        homology_coordinate_system hcs = d.hcs;
+        std::map<const Simplex<n>*,
+            std::vector<std::optional<GroupExpression>>> words;
+        auto wordsIn = [&](const Simplex<n>* s)
+                -> const std::vector<std::optional<GroupExpression>>& {
+            auto it = words.find(s);
+            if (it == words.end())
+                it = words.emplace(s, localWords(hcs, s, d)).first;
+            return it->second;
+        };
+        const Pi1Complex& cx = *cd.pi1Complex(hcs);
+        lifts.assign(n + 1, {});
+        for (int k = 1; k <= n; ++k) {
+            unsigned long count = cd.cellCount(ChainComplexLocator(k, hcs));
+            if (k == 1 && count != cx.edges.size())
+                fail("the 1-cells do not match");
+            lifts[k].resize(count);
+            for (unsigned long idx = 0; idx < count; ++idx) {
+                LocalCell c = localCell(hcs, k, idx);
+                const auto& w = wordsIn(c.s);
+                if (! w[c.base])
+                    fail("a base point is not a local point");
+                GroupExpression back = w[c.base]->inverse();
+                for (const auto& f : c.faces) {
+                    if (! w[f.base])
+                        fail("a face's base point is not a local point");
+                    GroupExpression x = back;
+                    x.addTermsLast(*w[f.base]);
+                    x.simplify();
+                    lifts[k][idx].push_back({ f.cell, f.sign,
+                        std::move(x) });
+                }
+            }
+        }
+    }
 };
 
 // ----------------------------------------------------------------------
 // The CellularData members
 // ----------------------------------------------------------------------
+
+void CellularData::buildLifts(const Pi1Data& d,
+        std::vector<std::vector<std::vector<LiftedFace>>>& lifts) const {
+    if (tri3)
+        Pi1Impl<3>(*this, *tri3).buildLifts(d, lifts);
+    else
+        Pi1Impl<4>(*this, *tri4).buildLifts(d, lifts);
+}
 
 const CellularData::Pi1Complex* CellularData::pi1Complex(
         homology_coordinate_system hcs) const {

@@ -1211,3 +1211,297 @@ TEST(CellularDataPi1Test, covers4) {
         checkCovers(Named<4>{ "L(3,1) x I", t }, 3);
     }
 }
+
+// ----------------------------------------------------------------------
+// Cells lifted to the universal cover, in every coordinate system
+// ----------------------------------------------------------------------
+
+namespace {
+    template <int n>
+    void checkLifts(const Named<n>& m, Quotients& q) {
+        SCOPED_TRACE(m.name);
+        if (! m.tri.isConnected())
+            return;
+        CellularData cd(m.tri);
+        for (Hcs h : wholeSystems) {
+            SCOPED_TRACE(hcsName(h));
+            PresLocator loc(h);
+            const GroupPresentation* p = cd.groupPresentation(loc);
+            ASSERT_NE(p, nullptr);
+            // Forgetting the translates gives the chain complex.
+            for (unsigned long k = 1; k <= n; ++k) {
+                const regina::MatrixInt* B = cd.integerChainComplex(
+                    CellularData::ChainComplexLocator(k, h));
+                ASSERT_NE(B, nullptr);
+                regina::MatrixInt sum(B->rows(), B->columns());
+                for (unsigned long c = 0; c < B->columns(); ++c)
+                    for (const auto& f : cd.liftedBoundary(loc, k, c)) {
+                        EXPECT_TRUE(f.sign == 1 || f.sign == -1);
+                        ASSERT_LT(f.cell, B->rows());
+                        for (const auto& t : f.word.terms())
+                            ASSERT_LT(t.generator, p->countGenerators());
+                        sum(f.cell, c) += f.sign;
+                    }
+                EXPECT_EQ(sum, *B);
+            }
+            // In finite quotients the cover is a chain complex.  (The
+            // homology of covers is checked against enumerateCovers() in
+            // the covers tests; this is a quicker sanity check.)
+            // (MIX_coord presentations are large, so finding their finite
+            // quotients is slow; MIX_coord covers are checked there too.)
+            if (h == CellularData::MIX_coord)
+                continue;
+            size_t used = 0;
+            for (const auto& r : q.of(*p)) {
+                if (r.k > 4)
+                    continue;
+                if (++used > 2)
+                    break;
+                std::vector<std::vector<unsigned long>> rep;
+                for (const auto& x : r.images)
+                    rep.emplace_back(x.begin(), x.end());
+                for (unsigned long k = 1; k < n; ++k) {
+                    regina::MatrixInt a = cd.coverBoundaryMap(loc, rep, k);
+                    regina::MatrixInt b = cd.coverBoundaryMap(loc, rep, k + 1);
+                    EXPECT_TRUE((a * b).isZero());
+                }
+            }
+        }
+        EXPECT_THROW(cd.liftedBoundary(PresLocator(
+            CellularData::STD_BDRY_coord), 1, 0), regina::InvalidArgument);
+        EXPECT_THROW(cd.liftedBoundary(PresLocator(CellularData::MIX_coord),
+            n + 1, 0), regina::InvalidArgument);
+    }
+}
+
+TEST(CellularDataPi1Test, liftedCells3) {
+    Quotients q;
+    for (const auto& m : pi1Cases3())
+        checkLifts(m, q);
+}
+
+TEST(CellularDataPi1Test, liftedCells4) {
+    Quotients q;
+    for (const auto& m : pi1Cases4())
+        checkLifts(m, q);
+}
+
+// ----------------------------------------------------------------------
+// Finite abelian covers
+// ----------------------------------------------------------------------
+
+namespace {
+    using regina::HomMarkedAbelianGroup;
+    using regina::MarkedAbelianGroup;
+    using regina::Vector;
+    using regina::Integer;
+
+    // Whether two SNF vectors of g describe the same element.
+    bool sameElement(const MarkedAbelianGroup& g, const Vector<Integer>& a,
+            const Vector<Integer>& b) {
+        for (size_t j = 0; j < g.snfRank(); ++j) {
+            Integer d = a[j] - b[j];
+            if (j < g.countInvariantFactors()) {
+                if (d % g.invariantFactor(j) != 0)
+                    return false;
+            } else if (d != 0)
+                return false;
+        }
+        return true;
+    }
+
+    // Whether f(x) = sum of g(x) over the maps g, for every SNF generator.
+    bool equalsSum(const HomMarkedAbelianGroup& f,
+            const std::vector<HomMarkedAbelianGroup>& gs) {
+        const MarkedAbelianGroup& dom = f.domain();
+        for (size_t j = 0; j < dom.snfRank(); ++j) {
+            Vector<Integer> e(dom.snfRank());
+            e[j] = 1;
+            Vector<Integer> sum(f.codomain().snfRank());
+            for (const auto& g : gs)
+                sum += g.evalSNF(e);
+            if (! sameElement(f.codomain(), f.evalSNF(e), sum))
+                return false;
+        }
+        return true;
+    }
+
+    // General checks on an abelian cover.
+    template <int n>
+    void checkAbelianCover(const CellularData& cd, Hcs h,
+            const CellularData::AbelianCover& c, long chi) {
+        SCOPED_TRACE(hcsName(h));
+        unsigned long order = 1;
+        for (auto x : c.invariants)
+            order *= x;
+        ASSERT_EQ(c.homology.size(), n + 1);
+        ASSERT_EQ(c.deck.size(), n + 1);
+        ASSERT_EQ(c.projection.size(), n + 1);
+        ASSERT_EQ(c.transfer.size(), n + 1);
+        EXPECT_EQ(c.homology[0].rank(), c.components);
+        long e = 0;
+        for (int k = 0; k <= n; ++k)
+            e += (k % 2 ? -1 : 1) * long(c.homology[k].rank());
+        EXPECT_EQ(e, long(order) * chi);
+        for (int k = 0; k <= n; ++k) {
+            SCOPED_TRACE(k);
+            const MarkedAbelianGroup& base = *cd.markedGroup(
+                CellularData::GroupLocator(k, CellularData::coVariant, h, 0));
+            // Each deck transformation is an automorphism of the right
+            // order, and they commute.
+            for (size_t i = 0; i < c.invariants.size(); ++i) {
+                const auto& g = c.deck[k][i];
+                EXPECT_TRUE(g.isCycleMap());
+                EXPECT_TRUE(g.isIsomorphism());
+                HomMarkedAbelianGroup pw = g;
+                for (unsigned long t = 1; t < c.invariants[i]; ++t)
+                    pw = g * pw;
+                EXPECT_TRUE(pw.isIdentity());
+                for (size_t i2 = 0; i2 < i; ++i2)
+                    EXPECT_TRUE(equalsSum(g * c.deck[k][i2],
+                        { c.deck[k][i2] * g }));
+                // The covering map does not see the deck group.
+                EXPECT_TRUE(equalsSum(c.projection[k] * g,
+                    { c.projection[k] }));
+            }
+            // projection o transfer is multiplication by |A|.
+            EXPECT_TRUE(equalsSum(c.projection[k] * c.transfer[k],
+                std::vector<HomMarkedAbelianGroup>(order,
+                HomMarkedAbelianGroup(base, base,
+                regina::MatrixInt::identity(base.ccRank())))));
+            // transfer o projection is the sum over the deck group (for a
+            // cyclic group).
+            if (c.invariants.size() == 1) {
+                std::vector<HomMarkedAbelianGroup> powers;
+                HomMarkedAbelianGroup pw(c.homology[k], c.homology[k],
+                    regina::MatrixInt::identity(c.homology[k].ccRank()));
+                for (unsigned long t = 0; t < order; ++t) {
+                    powers.push_back(pw);
+                    pw = c.deck[k][0] * pw;
+                }
+                EXPECT_TRUE(equalsSum(c.transfer[k] * c.projection[k],
+                    powers));
+            }
+        }
+    }
+
+    template <int n>
+    long eulerChar(const CellularData& cd) {
+        long chi = 0;
+        for (int k = 0; k <= n; ++k)
+            chi += (k % 2 ? -1 : 1) * long(cd.unmarkedGroup(
+                CellularData::GroupLocator(k, CellularData::coVariant,
+                CellularData::DUAL_coord, 0))->rank());
+        return chi;
+    }
+
+    // The n-fold cyclic covers of a knot complement (H_1 = Z): H_1 of the
+    // cover is Z + H_1 of the branched cover.
+    void checkCyclic(const Triangulation<3>& tri, const char* name,
+            unsigned long deg, const AbelianGroup& expectH1) {
+        SCOPED_TRACE(name);
+        SCOPED_TRACE(deg);
+        CellularData cd(tri);
+        long chi = eulerChar<3>(cd);
+        for (Hcs h : wholeSystems) {
+            auto c = cd.abelianCover(h, { deg }, { { 1 } });
+            EXPECT_EQ(c.components, 1);
+            EXPECT_EQ(c.homology[1].unmarked(), expectH1);
+            checkAbelianCover<3>(cd, h, c, chi);
+        }
+    }
+}
+
+TEST(CellularDataPi1Test, abelianCoversOfKnots) {
+    // The branched double and triple covers of the figure eight knot are
+    // L(5,2) and the Hantzsche-Wendt manifold; those of the trefoil are
+    // L(3,1) and the quaternionic manifold S^3/Q8.
+    checkCyclic(Example<3>::figureEight(), "figure eight", 2,
+        AbelianGroup(1, { 5 }));
+    checkCyclic(Example<3>::figureEight(), "figure eight", 3,
+        AbelianGroup(1, { 4, 4 }));
+    checkCyclic(Example<3>::trefoil(), "trefoil", 2,
+        AbelianGroup(1, { 3 }));
+    checkCyclic(Example<3>::trefoil(), "trefoil", 3,
+        AbelianGroup(1, { 2, 2 }));
+    // The trefoil's 6-fold branched cover has H_1 = Z^2.
+    checkCyclic(Example<3>::trefoil(), "trefoil", 6, AbelianGroup(3));
+    // Degree 1 is the manifold itself.
+    checkCyclic(Example<3>::trefoil(), "trefoil", 1, AbelianGroup(1));
+}
+
+TEST(CellularDataPi1Test, abelianCoversOfClosedManifolds) {
+    {
+        SCOPED_TRACE("L(8,3)");
+        CellularData cd(Example<3>::lens(8, 3));
+        long chi = eulerChar<3>(cd);
+        for (Hcs h : wholeSystems) {
+            // The universal cover is S^3.
+            auto c = cd.abelianCover(h, { 8 }, { { 1 } });
+            EXPECT_EQ(c.components, 1);
+            EXPECT_EQ(c.homology[1].unmarked(), AbelianGroup());
+            EXPECT_EQ(c.homology[3].unmarked(), AbelianGroup(1));
+            checkAbelianCover<3>(cd, h, c, chi);
+            // The 4-fold cover is L(2,1).
+            c = cd.abelianCover(h, { 4 }, { { 3 } });
+            EXPECT_EQ(c.homology[1].unmarked(), AbelianGroup(0, { 2 }));
+            checkAbelianCover<3>(cd, h, c, chi);
+            // A homomorphism that is not onto: two copies of L(4,3).
+            c = cd.abelianCover(h, { 2, 2 }, { { 1, 0 } });
+            EXPECT_EQ(c.components, 2);
+            EXPECT_EQ(c.homology[1].unmarked(), AbelianGroup(0, { 4, 4 }));
+            checkAbelianCover<3>(cd, h, c, chi);
+        }
+        // Not a homomorphism: Z_8 -> Z_3.
+        EXPECT_THROW(cd.abelianCover(CellularData::STD_coord, { 3 },
+            { { 1 } }), regina::InvalidArgument);
+        // Wrong sizes and systems.
+        EXPECT_THROW(cd.abelianCover(CellularData::STD_coord, { 2 }, {}),
+            regina::InvalidArgument);
+        EXPECT_THROW(cd.abelianCover(CellularData::STD_coord, { 2 },
+            { { 1, 1 } }), regina::InvalidArgument);
+        EXPECT_THROW(cd.abelianCover(CellularData::STD_coord, { 0 },
+            { { 0 } }), regina::InvalidArgument);
+        EXPECT_THROW(cd.abelianCover(CellularData::STD_BDRY_coord, { 2 },
+            { { 0 } }), regina::InvalidArgument);
+    }
+    {
+        // T^3 -> T^3, the 2 x 3 cover.
+        SCOPED_TRACE("T3");
+        Triangulation<3> t = Example<3>::threeTorus();
+        CellularData cd(t);
+        long chi = eulerChar<3>(cd);
+        for (Hcs h : wholeSystems) {
+            auto c = cd.abelianCover(h, { 2, 3 },
+                { { 1, 0 }, { 0, 1 }, { 0, 0 } });
+            EXPECT_EQ(c.components, 1);
+            EXPECT_EQ(c.homology[1].unmarked(), AbelianGroup(3));
+            EXPECT_EQ(c.homology[2].unmarked(), AbelianGroup(3));
+            checkAbelianCover<3>(cd, h, c, chi);
+        }
+    }
+    {
+        SCOPED_TRACE("RP4");
+        CellularData cd(Example<4>::rp4());
+        long chi = eulerChar<4>(cd);
+        for (Hcs h : wholeSystems) {
+            auto c = cd.abelianCover(h, { 2 }, { { 1 } });
+            EXPECT_EQ(c.components, 1);
+            EXPECT_EQ(c.homology[1].unmarked(), AbelianGroup());
+            EXPECT_EQ(c.homology[2].unmarked(), AbelianGroup());
+            EXPECT_EQ(c.homology[4].unmarked(), AbelianGroup(1));
+            checkAbelianCover<4>(cd, h, c, chi);
+        }
+    }
+    {
+        SCOPED_TRACE("S3xS1");
+        CellularData cd(Example<4>::s3xs1());
+        long chi = eulerChar<4>(cd);
+        for (Hcs h : wholeSystems) {
+            auto c = cd.abelianCover(h, { 5 }, { { 1 } });
+            EXPECT_EQ(c.homology[1].unmarked(), AbelianGroup(1));
+            EXPECT_EQ(c.homology[3].unmarked(), AbelianGroup(1));
+            checkAbelianCover<4>(cd, h, c, chi);
+        }
+    }
+}
