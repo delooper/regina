@@ -1,0 +1,95 @@
+# Regina - A Normal Surface Theory Calculator
+# Python Test Suite Component
+#
+# Copyright (c) 2015-2026, Ben Burton
+# For further details contact Ben Burton (bab@debian.org).
+#
+# Tests TorsionLinkingForm and its Kawauchi-Kojima invariants.
+#
+# This file is a single component of Regina's Python test suite.  To run
+# the Python test suite, move to the main python directory in the source
+# tree and run "make test ARGS=-V".
+#
+# This program is free software: you can redistribute it and/or
+# modify it under the terms of the GNU General Public License as
+# published by the Free Software Foundation, either version 3 of the
+# License, or (at your option) any later version.
+#
+# As an exception, when this program is distributed through (i) the
+# App Store by Apple Inc.; (ii) the Mac App Store by Apple Inc.; or
+# (iii) Google Play by Google Inc., then that store may impose any
+# digital rights management, device limits and/or redistribution
+# restrictions that are required by its terms of service.
+#
+# This program is distributed in the hope that it will be useful, but
+# WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+# General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+
+def show(f):
+    print(f)
+    print('  nonsingular:', f.isNonsingular(), ' ranks:', f.rankVector())
+    print('  sigma:', f.sigmaString(), ' legendre:', f.legendreVector())
+    print('  split:', f.isSplit(), ' hyperbolic:', f.isHyperbolic(),
+        ' KK 2-torsion:', f.satisfiesKKTwoTorsion())
+
+def cyclic(a, n):
+    return TorsionLinkingForm([n], [[Rational(a, n)]])
+
+for a in [1, 3, 5, 7]:
+    show(cyclic(a, 8))
+
+show(cyclic(1, 12))
+show(cyclic(2, 9))
+
+h = TorsionLinkingForm([3, 3],
+    [[Rational(0), Rational(1, 3)], [Rational(1, 3), Rational(0)]])
+
+d = TorsionLinkingForm([3, 3],
+    [[Rational(1, 3), Rational(0)], [Rational(0), Rational(2, 3)]])
+
+show(h)
+print('<0 1/3 | 1/3 0> == <1/3> + <2/3>:', h == d)
+print('<1/5> == <4/5>:', cyclic(1, 5) == cyclic(4, 5))
+print('<1/5> == <2/5>:', cyclic(1, 5) == cyclic(2, 5))
+print('reverse of <3/8>:', cyclic(3, 8).reverse().sigmaString())
+print('orders:', h.orders(), ' gram:', h.gram())
+
+# Singular forms, as for the SnapPea manifold s955.
+s = TorsionLinkingForm([20], [[Rational(9, 10)]])
+show(s)
+print('nonsingular at 2:', s.isNonsingular(2), ' at 5:', s.isNonsingular(5))
+try:
+    s.sigmaVector()
+    print('No exception')
+except regina.FailedPrecondition:
+    print('FailedPrecondition, as expected')
+
+# Invalid input.
+for orders, gram in [ ([3], [[Rational(1, 2)]]),
+        ([3, 3], [[Rational(0), Rational(1, 3)], [Rational(2, 3), Rational(0)]]),
+        ([2, 2], [[Rational(1, 2)]]) ]:
+    try:
+        TorsionLinkingForm(orders, gram)
+        print('No exception')
+    except regina.InvalidArgument:
+        print('InvalidArgument, as expected')
+
+# Linking forms of 3-manifolds.
+for name, tri in [ ('L(8,3)', Example3.lens(8, 3)),
+        ('L(7,2)', Example3.lens(7, 2)),
+        ('S^3 / D_88 x Z_15', Example3.augTriSolidTorus(2, -1, 2, -1, 11, -30)),
+        ('Weber-Seifert', Example3.weberSeifert()) ]:
+    h = HomologicalData(tri)
+    f = h.torsionLinkingForm()
+    print(name, ':', f)
+    refl = Triangulation3(tri)
+    refl.reflect()
+    print('  reflection reverses:',
+        HomologicalData(refl).torsionLinkingForm() == f.reverse())
+
+print('Non-orientable:', HomologicalData(Example3.rp2xs1()).torsionLinkingForm())

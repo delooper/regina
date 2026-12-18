@@ -45,6 +45,7 @@
 #include "../docstrings/algebra/homgrouppresentation.h"
 #include "../docstrings/algebra/intersectionform.h"
 #include "../docstrings/algebra/markedabeliangroup.h"
+#include "../docstrings/algebra/torsionlinkingform.h"
 #include "../docstrings/angle/angleflags.h"
 #include "../docstrings/angle/anglestructure.h"
 #include "../docstrings/angle/anglestructures.h"

@@ -1,0 +1,51 @@
+Torsion linking form: ranks 2(0 0 1), sigma 1 1 inf, Legendre no odd p-torsion
+  nonsingular: True  ranks: [(2, [0, 0, 1])]
+  sigma: 1 1 inf  legendre: []
+  split: False  hyperbolic: False  KK 2-torsion: False
+Torsion linking form: ranks 2(0 0 1), sigma 3 7 inf, Legendre no odd p-torsion
+  nonsingular: True  ranks: [(2, [0, 0, 1])]
+  sigma: 3 7 inf  legendre: []
+  split: False  hyperbolic: False  KK 2-torsion: False
+Torsion linking form: ranks 2(0 0 1), sigma 5 1 inf, Legendre no odd p-torsion
+  nonsingular: True  ranks: [(2, [0, 0, 1])]
+  sigma: 5 1 inf  legendre: []
+  split: False  hyperbolic: False  KK 2-torsion: False
+Torsion linking form: ranks 2(0 0 1), sigma 7 7 inf, Legendre no odd p-torsion
+  nonsingular: True  ranks: [(2, [0, 0, 1])]
+  sigma: 7 7 inf  legendre: []
+  split: False  hyperbolic: False  KK 2-torsion: False
+Torsion linking form: ranks 2(0 1) 3(1), sigma 7 inf, Legendre 3(1)
+  nonsingular: True  ranks: [(2, [0, 1]), (3, [1])]
+  sigma: 7 inf  legendre: [(3, [1])]
+  split: False  hyperbolic: False  KK 2-torsion: False
+Torsion linking form: ranks 3(0 1), sigma no 2-torsion, Legendre 3(1 -1)
+  nonsingular: True  ranks: [(3, [0, 1])]
+  sigma: no 2-torsion  legendre: [(3, [1, -1])]
+  split: False  hyperbolic: False  KK 2-torsion: True
+Torsion linking form: ranks 3(2), sigma no 2-torsion, Legendre 3(-1)
+  nonsingular: True  ranks: [(3, [2])]
+  sigma: no 2-torsion  legendre: [(3, [-1])]
+  split: True  hyperbolic: True  KK 2-torsion: True
+<0 1/3 | 1/3 0> == <1/3> + <2/3>: True
+<1/5> == <4/5>: True
+<1/5> == <2/5>: False
+reverse of <3/8>: 5 1 inf
+orders: [3, 3]  gram: [[0, 1/3], [1/3, 0]]
+Torsion linking form: ranks 2(0 1) 5(1), sigma 2-primary part is singular, Legendre 5(-1)
+  nonsingular: False  ranks: [(2, [0, 1]), (5, [1])]
+  sigma: 2-primary part is singular  legendre: [(5, [-1])]
+  split: False  hyperbolic: False  KK 2-torsion: True
+nonsingular at 2: False  at 5: True
+FailedPrecondition, as expected
+InvalidArgument, as expected
+InvalidArgument, as expected
+InvalidArgument, as expected
+L(8,3) : Torsion linking form: ranks 2(0 0 1), sigma 5 1 inf, Legendre no odd p-torsion
+  reflection reverses: True
+L(7,2) : Torsion linking form: ranks 7(1), sigma no 2-torsion, Legendre 7(1)
+  reflection reverses: True
+S^3 / D_88 x Z_15 : Torsion linking form: ranks 2(0 0 1) 3(1) 5(1), sigma 7 7 inf, Legendre 3(1) 5(1)
+  reflection reverses: True
+Weber-Seifert : Torsion linking form: ranks 5(3), sigma no 2-torsion, Legendre 5(1)
+  reflection reverses: True
+Non-orientable: None

@@ -8,6 +8,7 @@ SET ( FILES
   intersectionform.cpp
   markedabeliangroup.cpp
   pyalgebra.cpp
+  torsionlinkingform.cpp
   )
 
 # Prepend folder name

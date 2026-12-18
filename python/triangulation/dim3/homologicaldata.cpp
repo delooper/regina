@@ -88,6 +88,9 @@ void addHomologicalData(pybind11::module_& m) {
             rdoc::formIsHyperbolic)
         .def("formIsSplit", &HomologicalData::formIsSplit, rdoc::formIsSplit)
         .def("formSatKK", &HomologicalData::formSatKK, rdoc::formSatKK)
+        .def("torsionLinkingForm", &HomologicalData::torsionLinkingForm,
+            pybind11::return_value_policy::reference_internal,
+            rdoc::torsionLinkingForm)
         .def("embeddabilityComment",
             &HomologicalData::embeddabilityComment, rdoc::embeddabilityComment)
     ;

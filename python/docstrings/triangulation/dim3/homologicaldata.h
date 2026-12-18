@@ -26,12 +26,9 @@ for example the Triangulation functions homology(), eulerCharTri(),
 eulerCharManifold(), and markedHomology().
 
 The most important thing that HomologicalData adds is the ability to
-work with the torsion linking form. Be aware however that the code
-that computes the torsion linking form includes some floating-point
-arithmetic, and this could be subject to round-off error. Such errors
-are not expected, since the floating-point code is simply
-distinguishing different multiples of a known irrational, but
-nevertheless these results should be considered non-rigorous.
+work with the torsion linking form, which it builds as a
+TorsionLinkingForm; see torsionLinkingForm(). All of the Kawauchi-
+Kojima invariants are computed exactly.
 
 Currently, the information computed by HomologicalData includes:
 
@@ -234,18 +231,10 @@ information regarding the orientable double cover.
 Precondition:
     The triangulation is of a connected 3-manifold.
 
-.. warning::
-    The code that computes the torsion linking form includes some
-    floating-point arithmetic that could be subject to round-off
-    error. Such errors are not expected, since this code is simply
-    distinguishing different multiples of a known irrational;
-    nevertheless, these results should at present be considered non-
-    rigorous.
-
 Exception ``UnsolvedCase``:
-    The torsion linking form could not be computed. This should be
-    rare: the only way it can occur is during an internal rational-to-
-    double conversion if the rational is out of range.
+    The 2-primary part of H1 has an element of order greater than
+    2^24, and so the sigma vector is too expensive to compute. See
+    TorsionLinkingForm::sigmaVector().
 
 Returns:
     a string giving a one-line description of what is known about
@@ -290,18 +279,10 @@ to Hom(A,Q/Z).
 Precondition:
     The triangulation is of a connected orientable 3-manifold.
 
-.. warning::
-    The code that computes the torsion linking form includes some
-    floating-point arithmetic that could be subject to round-off
-    error. Such errors are not expected, since this code is simply
-    distinguishing different multiples of a known irrational;
-    nevertheless, these results should at present be considered non-
-    rigorous.
-
 Exception ``UnsolvedCase``:
-    The torsion linking form could not be computed. This should be
-    rare: the only way it can occur is during an internal rational-to-
-    double conversion if the rational is out of range.
+    The 2-primary part of H1 has an element of order greater than
+    2^24, and so the sigma vector is too expensive to compute. See
+    TorsionLinkingForm::sigmaVector().
 
 Returns:
     ``True`` iff the torsion linking form is hyperbolic.)doc";
@@ -313,18 +294,10 @@ R"doc(Returns true iff the torsion linking form is split.
 Precondition:
     The triangulation is of a connected orientable 3-manifold.
 
-.. warning::
-    The code that computes the torsion linking form includes some
-    floating-point arithmetic that could be subject to round-off
-    error. Such errors are not expected, since this code is simply
-    distinguishing different multiples of a known irrational;
-    nevertheless, these results should at present be considered non-
-    rigorous.
-
 Exception ``UnsolvedCase``:
-    The torsion linking form could not be computed. This should be
-    rare: the only way it can occur is during an internal rational-to-
-    double conversion if the rational is out of range.
+    The 2-primary part of H1 has an element of order greater than
+    2^24, and so the sigma vector is too expensive to compute. See
+    TorsionLinkingForm::sigmaVector().
 
 Returns:
     ``True`` iff the linking form is split.)doc";
@@ -340,19 +313,6 @@ with boundary to embed in a homology 4-sphere.
 
 Precondition:
     The triangulation is of a connected orientable 3-manifold.
-
-.. warning::
-    The code that computes the torsion linking form includes some
-    floating-point arithmetic that could be subject to round-off
-    error. Such errors are not expected, since this code is simply
-    distinguishing different multiples of a known irrational;
-    nevertheless, these results should at present be considered non-
-    rigorous.
-
-Exception ``UnsolvedCase``:
-    The torsion linking form could not be computed. This should be
-    rare: the only way it can occur is during an internal rational-to-
-    double conversion if the rational is out of range.
 
 Returns:
     ``True`` iff the form satisfies the 2-torsion condition of
@@ -436,18 +396,9 @@ For details, see "Algebraic classification of linking pairings on
 Precondition:
     The triangulation is of a connected orientable 3-manifold.
 
-.. warning::
-    The code that computes the torsion linking form includes some
-    floating-point arithmetic that could be subject to round-off
-    error. Such errors are not expected, since this code is simply
-    distinguishing different multiples of a known irrational;
-    nevertheless, these results should at present be considered non-
-    rigorous.
-
-Exception ``UnsolvedCase``:
-    The torsion linking form could not be computed. This should be
-    rare: the only way it can occur is during an internal rational-to-
-    double conversion if the rational is out of range.
+If the manifold is non-orientable, this returns an empty vector. If
+the manifold has boundary and its linking form is singular on the
+p-torsion, then the symbols for p are given as 0.
 
 Returns:
     the Legendre symbol vector associated to the torsion linking form.)doc";
@@ -460,21 +411,24 @@ string.
 Precondition:
     The triangulation is of a connected orientable 3-manifold.
 
-.. warning::
-    The code that computes the torsion linking form includes some
-    floating-point arithmetic that could be subject to round-off
-    error. Such errors are not expected, since this code is simply
-    distinguishing different multiples of a known irrational;
-    nevertheless, these results should at present be considered non-
-    rigorous.
-
-Exception ``UnsolvedCase``:
-    The torsion linking form could not be computed. This should be
-    rare: the only way it can occur is during an internal rational-to-
-    double conversion if the rational is out of range.
-
 Returns:
     the Legendre symbol vector in human-readable form.)doc";
+
+// Docstring regina::python::doc::HomologicalData::torsionLinkingForm
+static constexpr const char torsionLinkingForm[] =
+R"doc(Returns the torsion linking form on the torsion subgroup of H1, from
+which all of the Kawauchi-Kojima invariants above are read.
+
+The form is built on the dual cells: its generators are the torsion
+generators of dualHomology(1), in the same order.
+
+Precondition:
+    The triangulation is of a connected 3-manifold.
+
+Returns:
+    the torsion linking form, or ``None`` if the manifold is non-
+    orientable. The pointer remains valid for as long as this object
+    exists and is not moved, swapped or assigned to.)doc";
 
 // Docstring regina::python::doc::HomologicalData::torsionRankVector
 static constexpr const char torsionRankVector[] =
@@ -492,19 +446,6 @@ For details, see "Algebraic classification of linking pairings on
 Precondition:
     The triangulation is of a connected orientable 3-manifold.
 
-.. warning::
-    The code that computes the torsion linking form includes some
-    floating-point arithmetic that could be subject to round-off
-    error. Such errors are not expected, since this code is simply
-    distinguishing different multiples of a known irrational;
-    nevertheless, these results should at present be considered non-
-    rigorous.
-
-Exception ``UnsolvedCase``:
-    The torsion linking form could not be computed. This should be
-    rare: the only way it can occur is during an internal rational-to-
-    double conversion if the rational is out of range.
-
 Returns:
     the torsion form rank vector.)doc";
 
@@ -514,19 +455,6 @@ R"doc(Same as torsionRankVector() but returns as a human-readable string.
 
 Precondition:
     The triangulation is of a connected orientable 3-manifold.
-
-.. warning::
-    The code that computes the torsion linking form includes some
-    floating-point arithmetic that could be subject to round-off
-    error. Such errors are not expected, since this code is simply
-    distinguishing different multiples of a known irrational;
-    nevertheless, these results should at present be considered non-
-    rigorous.
-
-Exception ``UnsolvedCase``:
-    The torsion linking form could not be computed. This should be
-    rare: the only way it can occur is during an internal rational-to-
-    double conversion if the rational is out of range.
 
 Returns:
     human-readable prime power factorization of the order of the
@@ -544,18 +472,13 @@ For details, see "Algebraic classification of linking pairings on
 Precondition:
     The triangulation is of a connected orientable 3-manifold.
 
-.. warning::
-    The code that computes the torsion linking form includes some
-    floating-point arithmetic that could be subject to round-off
-    error. Such errors are not expected, since this code is simply
-    distinguishing different multiples of a known irrational;
-    nevertheless, these results should at present be considered non-
-    rigorous.
-
 Exception ``UnsolvedCase``:
-    The torsion linking form could not be computed. This should be
-    rare: the only way it can occur is during an internal rational-to-
-    double conversion if the rational is out of range.
+    The 2-primary part of H1 has an element of order greater than
+    2^24, and so the sigma vector is too expensive to compute. See
+    TorsionLinkingForm::sigmaVector().
+
+If the manifold is non-orientable, or has boundary and a linking form
+that is singular on the 2-torsion, this returns an empty vector.
 
 Returns:
     the Kawauchi-Kojima sigma-vector.)doc";
@@ -568,18 +491,10 @@ This is an orientation-sensitive invariant.
 Precondition:
     The triangulation is of a connected orientable 3-manifold.
 
-.. warning::
-    The code that computes the torsion linking form includes some
-    floating-point arithmetic that could be subject to round-off
-    error. Such errors are not expected, since this code is simply
-    distinguishing different multiples of a known irrational;
-    nevertheless, these results should at present be considered non-
-    rigorous.
-
 Exception ``UnsolvedCase``:
-    The torsion linking form could not be computed. This should be
-    rare: the only way it can occur is during an internal rational-to-
-    double conversion if the rational is out of range.
+    The 2-primary part of H1 has an element of order greater than
+    2^24, and so the sigma vector is too expensive to compute. See
+    TorsionLinkingForm::sigmaVector().
 
 Returns:
     the Kawauchi-Kojima sigma-vector in human readable form.)doc";

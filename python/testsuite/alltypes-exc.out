@@ -590,6 +590,7 @@ TetrahedronEmbedding6 : alias -> FaceEmbedding6_3
 TetrahedronEmbedding7 : alias -> FaceEmbedding7_3
 TetrahedronEmbedding8 : alias -> FaceEmbedding8_3
 Text : class -> EqualityType.ByValue
+TorsionLinkingForm : class -> EqualityType.ByValue
 TorusBundle : class -> EqualityType.ByValue
 TreeBag : class -> EqualityType.ByReference
 TreeDecomposition : class -> EqualityType.ByValue

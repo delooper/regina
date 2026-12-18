@@ -181,6 +181,11 @@ class TorsionLinkingForm : public ShortOutput<TorsionLinkingForm> {
          * size, some order is not positive, some `orders[i] * gram(i, j)`
          * is not an integer, or the matrix is not symmetric mod 1.
          *
+         * \python The argument \a gram should be a list of rows, each
+         * a list of Rational objects, since Regina does not offer
+         * `Matrix<Rational>` in Python.  The argument \a orders may be any
+         * list of integers.
+         *
          * \param orders the orders of the generators of \a G.
          * \param gram the values `f(e_i, e_j)`.
          */
@@ -216,6 +221,10 @@ class TorsionLinkingForm : public ShortOutput<TorsionLinkingForm> {
         const std::vector<Integer>& orders() const;
         /**
          * Returns the Gram matrix, as passed to the constructor.
+         *
+         * \python This returns a list of rows, each a list of Rational
+         * objects, since Regina does not offer `Matrix<Rational>` in
+         * Python.
          */
         const Matrix<Rational>& gram() const;
 
