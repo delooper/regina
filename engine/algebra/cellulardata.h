@@ -1459,6 +1459,7 @@ private:
        std::vector< std::pair< long, int > > parent;
        std::vector< unsigned long > order; // the vertices in BFS order
        std::vector< long > gen;            // each edge's generator, or -1
+       std::vector< unsigned long > relFace; // each relator's 2-cell
        GroupPresentation pres;
    };
    mutable std::map< homology_coordinate_system, Pi1Complex > pi1Complexes;
@@ -1466,6 +1467,14 @@ private:
    // under the one with its corner filled in; both share one Pi1Data.
    mutable std::map< GroupPresLocator, std::shared_ptr<const Pi1Data> >
        pi1Presentations;
+   // The Hurewicz maps of the new locators, keyed like pi1Presentations.
+   mutable std::map< GroupPresLocator,
+       std::unique_ptr< HomMarkedAbelianGroup > > hurewiczMaps;
+   /**
+    * H_1 of the manifold or boundary component that a presentation
+    * describes, in its coordinate system.
+    */
+   GroupLocator pi1HomologyLocator(const Pi1Data& d) const;
    template <int n> struct Pi1Impl;
    /**
     * The 2-complex of a coordinate system (built on first use), or null
@@ -1611,6 +1620,24 @@ public:
      * \apinotfinal
      */
     MatrixInt hurewicz_map_H1() const;
+
+    /**
+     * The Hurewicz map for a new group presentation locator (one made
+     * from a homology_coordinate_system; see GroupPresLocator).  This is
+     * the isomorphism from the abelianisation of groupPresentation(g), as
+     * GroupPresentation::markedAbelianisation() gives it, to H_1 of the
+     * same manifold or boundary component in the same coordinate system,
+     * markedGroup(GroupLocator(1, coVariant, hcs, 0, sub_man, component)).
+     * At the chain level it sends each generator, which is a 1-cell, to
+     * the cellular 1-cycle of its loop: the 1-cell closed up through the
+     * maximal tree.  The word read around each 2-cell goes to the
+     * boundary of that 2-cell, so this is a map of chain complexes.
+     *
+     * @return the map, or null if \a g is a legacy locator or
+     *  groupPresentation(g) is null.
+     */
+    const HomMarkedAbelianGroup* hurewiczMap( const GroupPresLocator& g )
+        const;
 
     /**
      *  This returns the i-th Stiefel-Whitney class of the manifold.  It 
@@ -1764,6 +1791,27 @@ public:
      * Ensure the intersection forms do what they're supposed to do. 
      */
     bool intersectionFormsVerified() const;
+
+    /**
+     * Checks the fundamental groups of the new locators (see
+     * GroupPresLocator) against homology.  For the whole manifold (if it
+     * is connected) and for each boundary component, in each coordinate
+     * system that supports it, this checks that:
+     *
+     * - the presentation exists, and its Hurewicz map (see hurewiczMap())
+     *   sends cycles to cycles and relators to boundaries, and is an
+     *   isomorphism;
+     * - every change of coordinates between these presentations, and every
+     *   inclusion of a boundary component in the manifold, exists;
+     *   changes of coordinates abelianise to isomorphisms; and each map
+     *   abelianises to the map that CellularData's chain maps induce on
+     *   H_1 (where CellularData has that chain map), in the sense that
+     *   the square with the two Hurewicz maps commutes.
+     *
+     * This is largely for debugging purposes as in any release this
+     * should always produce an answer of true.
+     */
+    bool pi1CoordinateIsomorphismsVerified() const;
 
     /**
      * Computes a chain complex or retrieves it from the precomputed pile.
@@ -2176,7 +2224,8 @@ inline CellularData::CellularData(const CellularData& g) :
         idBdryCompRegina(g.idBdryCompRegina),
         bcLabel(g.bcLabel), icLabel(g.icLabel),
         pi1Complexes(g.pi1Complexes),
-        pi1Presentations(g.pi1Presentations) {
+        pi1Presentations(g.pi1Presentations),
+        hurewiczMaps(detail::cloneMap(g.hurewiczMaps)) {
     std::copy(g.numStandardCells, g.numStandardCells + 5, numStandardCells);
     std::copy(g.numDualCells, g.numDualCells + 5, numDualCells);
     std::copy(g.numMixCells, g.numMixCells + 5, numMixCells);

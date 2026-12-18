@@ -895,3 +895,56 @@ TEST(CellularDataPi1Test, quotientsDetectErrors) {
     }
     EXPECT_TRUE(found);
 }
+
+TEST(CellularDataPi1Test, hurewicz) {
+    auto check = [](const auto& m) {
+        SCOPED_TRACE(m.name);
+        CellularData cd(m.tri);
+        for (Hcs hcs : wholeSystems) {
+            SCOPED_TRACE(hcsName(hcs));
+            const auto* h = cd.hurewiczMap(PresLocator(hcs));
+            ASSERT_NE(h, nullptr);
+            EXPECT_TRUE(h->isCycleMap());
+            EXPECT_TRUE(h->isIsomorphism());
+            EXPECT_EQ(h->domain().ccRank(), cd.groupPresentation(
+                PresLocator(hcs))->countGenerators());
+        }
+        for (bool ideal : { false, true }) {
+            auto kind = (ideal ? CellularData::ideal_boundary :
+                CellularData::standard_boundary);
+            for (size_t i = 0; i < bdryList(m.tri, ideal).size(); ++i)
+                for (Hcs hcs : bdrySystems) {
+                    const auto* h = cd.hurewiczMap(PresLocator(hcs, kind, i));
+                    if (hcs == CellularData::DUAL_BDRY_coord &&
+                            (ideal || m.tri.isIdeal())) {
+                        EXPECT_EQ(h, nullptr);
+                        continue;
+                    }
+                    ASSERT_NE(h, nullptr);
+                    EXPECT_TRUE(h->isCycleMap());
+                    EXPECT_TRUE(h->isIsomorphism());
+                }
+        }
+        // Legacy locators have their own Hurewicz map.
+        EXPECT_EQ(cd.hurewiczMap(PresLocator(CellularData::whole_manifold)),
+            nullptr);
+        EXPECT_TRUE(cd.pi1CoordinateIsomorphismsVerified());
+        // Copies keep working.
+        CellularData copy(cd);
+        EXPECT_TRUE(copy.pi1CoordinateIsomorphismsVerified());
+    };
+    for (const auto& m : pi1Cases3())
+        check(m);
+    for (const auto& m : pi1Cases4())
+        check(m);
+
+    // A disconnected manifold has no fundamental group, but its boundary
+    // components do.
+    Triangulation<3> t = Example<3>::poincare();
+    t.insertTriangulation(Example<3>::lst(3, 4));
+    CellularData cd(t);
+    EXPECT_EQ(cd.hurewiczMap(PresLocator(CellularData::STD_coord)), nullptr);
+    EXPECT_NE(cd.hurewiczMap(PresLocator(CellularData::STD_BDRY_coord,
+        CellularData::standard_boundary)), nullptr);
+    EXPECT_TRUE(cd.pi1CoordinateIsomorphismsVerified());
+}

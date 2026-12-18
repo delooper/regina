@@ -1148,6 +1148,7 @@ struct CellularData::Pi1Impl {
             if (eOk(e) && ! tree[e])
                 d.gen[e] = nGen++;
         d.pres = GroupPresentation(nGen);
+        d.relFace.clear();
         for (unsigned long f = 0; f < cx.faces.size(); ++f) {
             if (! fOk(f))
                 continue;
@@ -1159,8 +1160,10 @@ struct CellularData::Pi1Impl {
                     w.addTermLast(d.gen[e], s);
             }
             w.simplify(true);
-            if (w.countTerms() > 0)
+            if (w.countTerms() > 0) {
                 d.pres.addRelation(std::move(w));
+                d.relFace.push_back(f);
+            }
         }
     }
 
@@ -1890,20 +1893,9 @@ const CellularData::Pi1Data* CellularData::pi1Data(
     full.corner = d->corner;
     if (d->comp >= 0) {
         // Name the boundary component explicitly.
-        bool found = false;
-        for (submanifold_type kind : { standard_boundary, ideal_boundary }) {
-            const auto& list = (kind == standard_boundary ?
-                stdBdryCompRegina : idBdryCompRegina);
-            for (unsigned long i = 0; i < list.size(); ++i)
-                if (long(list[i]) == d->comp) {
-                    full.sub_man = kind;
-                    full.component = i;
-                    found = true;
-                }
-        }
-        if (! found)
-            throw ImpossibleScenario("CellularData: a boundary component "
-                "that CellularData does not list");
+        full.sub_man = (bdryCompKind[d->comp].first ? ideal_boundary :
+            standard_boundary);
+        full.component = bdryCompKind[d->comp].second;
     }
     auto it2 = pi1Presentations.find(full);
     if (it2 == pi1Presentations.end())
@@ -1965,5 +1957,268 @@ const HomGroupPresentation* CellularData::pi1Hom(
         get();
 }
 
-} // namespace regina
+CellularData::GroupLocator CellularData::pi1HomologyLocator(
+        const Pi1Data& d) const {
+    if (d.comp < 0)
+        return GroupLocator(1, coVariant, d.hcs, 0);
+    return GroupLocator(1, coVariant, d.hcs, 0,
+        bdryCompKind[d.comp].first ? ideal_boundary : standard_boundary,
+        bdryCompKind[d.comp].second);
+}
 
+const HomMarkedAbelianGroup* CellularData::hurewiczMap(
+        const GroupPresLocator& g) const {
+    if (! g.hcs)
+        return nullptr;
+    auto it = hurewiczMaps.find(g);
+    if (it != hurewiczMaps.end())
+        return it->second.get();
+    const Pi1Data* d = pi1Data(g);
+    if (! d)
+        return nullptr;
+    const MarkedAbelianGroup* h1 = markedGroup(pi1HomologyLocator(*d));
+    if (! h1)
+        return nullptr;
+    const Pi1Complex& cx = *pi1Complex(d->hcs);
+
+    // The position of each selected 1-cell among the selected 1-cells,
+    // which is how the H_1 of one boundary component numbers them.
+    std::vector<long> pos(cx.edges.size(), -1);
+    unsigned long count = 0;
+    for (unsigned long e = 0; e < cx.edges.size(); ++e)
+        if (d->eSel.empty() || d->eSel[e])
+            pos[e] = count++;
+    if (count != h1->ccRank())
+        fail("the 1-cells do not match H_1");
+
+    MarkedAbelianGroup dom = d->pres.markedAbelianisation();
+    MatrixInt m(h1->ccRank(), dom.ccRank());
+    // The tree path from the base to v, added with the given sign.
+    auto addTree = [&](unsigned long v, unsigned long col, int sign) {
+        while (d->parent[v].first >= 0) {
+            unsigned long e = d->parent[v].first;
+            int dir = d->parent[v].second;
+            m(pos[e], col) += sign * dir;
+            v = (dir > 0 ? cx.edges[e].first : cx.edges[e].second);
+        }
+    };
+    for (unsigned long e = 0; e < cx.edges.size(); ++e) {
+        if (d->gen[e] < 0)
+            continue;
+        unsigned long col = d->gen[e];
+        // The loop: the tree to the tail, the 1-cell, and the tree back
+        // from the head.
+        m(pos[e], col) += 1;
+        addTree(cx.edges[e].first, col, 1);
+        addTree(cx.edges[e].second, col, -1);
+    }
+    auto h = std::make_unique<HomMarkedAbelianGroup>(std::move(dom), *h1,
+        std::move(m));
+    return hurewiczMaps.emplace(g, std::move(h)).first->second.get();
+}
+
+namespace {
+    // The abelianisation of a map between presentations, as a matrix from
+    // the domain's generators to the codomain's.
+    MatrixInt abelianMatrix(const HomGroupPresentation& f) {
+        MatrixInt m(f.codomain().countGenerators(),
+            f.domain().countGenerators());
+        for (size_t i = 0; i < f.domain().countGenerators(); ++i) {
+            GroupExpression w = f.evaluate(i);
+            for (const auto& t : w.terms())
+                m(t.generator, i) += t.exponent;
+        }
+        return m;
+    }
+
+    // The column of a matrix.
+    Vector<Integer> column(const MatrixInt& m, size_t j) {
+        Vector<Integer> v(m.rows());
+        for (size_t i = 0; i < m.rows(); ++i)
+            v[i] = m(i, j);
+        return v;
+    }
+}
+
+bool CellularData::pi1CoordinateIsomorphismsVerified() const {
+    bool connected = (tri3 ? tri3->isConnected() : tri4->isConnected());
+    bool ideal = (tri3 ? tri3->isIdeal() : tri4->isIdeal());
+
+    // The submanifolds and the coordinate systems that describe them.
+    struct Sub {
+        submanifold_type kind;
+        std::optional<unsigned long> comp;
+        std::vector<homology_coordinate_system> systems;
+    };
+    std::vector<Sub> subs;
+    if (connected)
+        subs.push_back({ whole_manifold, std::nullopt,
+            { STD_coord, DUAL_coord, MIX_coord } });
+    for (submanifold_type kind : { standard_boundary, ideal_boundary })
+        for (unsigned long i = 0; i < components(kind); ++i) {
+            Sub s { kind, i, { STD_BDRY_coord, MIX_BDRY_coord } };
+            if (kind == standard_boundary && ! ideal)
+                s.systems.push_back(DUAL_BDRY_coord);
+            subs.push_back(std::move(s));
+        }
+
+    auto loc = [](homology_coordinate_system h, const Sub& s) {
+        return GroupPresLocator(h, s.kind, s.comp);
+    };
+    auto groupLoc = [](homology_coordinate_system h, const Sub& s) {
+        return s.comp ? GroupLocator(1, coVariant, h, 0, s.kind, *s.comp) :
+            GroupLocator(1, coVariant, h, 0);
+    };
+
+    // The Hurewicz map, if it passes its checks: it is an isomorphism,
+    // and at the chain level the boundary of each 1-cell is its head minus
+    // its tail (so each generator goes to a cycle), and the word of each
+    // 2-cell goes to the boundary of that 2-cell, up to sign.  The chain
+    // complexes may orient a 0-cell negatively (as STD_coord does with
+    // some ideal points), so each 0-cell may carry a sign of its own.
+    auto hurewicz = [&](const GroupPresLocator& g) ->
+            const HomMarkedAbelianGroup* {
+        const HomMarkedAbelianGroup* h = hurewiczMap(g);
+        const Pi1Data* d = pi1Data(g);
+        if (! h || ! d)
+            return nullptr;
+        const Pi1Complex& cx = *pi1Complex(d->hcs);
+        const MatrixInt& M = h->codomain().m();
+        const MatrixInt& N = h->codomain().n();
+        const MatrixInt& H = h->definingMatrix();
+        std::vector<long> posV(cx.nVertices, -1), posE(cx.edges.size(), -1),
+            posF(cx.faces.size(), -1);
+        unsigned long nv = 0, ne = 0, nf = 0;
+        for (unsigned long v = 0; v < cx.nVertices; ++v)
+            if (d->vSel.empty() || d->vSel[v])
+                posV[v] = nv++;
+        for (unsigned long e = 0; e < cx.edges.size(); ++e)
+            if (d->eSel.empty() || d->eSel[e])
+                posE[e] = ne++;
+        for (unsigned long f = 0; f < cx.faces.size(); ++f)
+            if (d->fSel.empty() || d->fSel[f])
+                posF[f] = nf++;
+        if (M.columns() != ne || N.rows() != ne || N.columns() != nf ||
+                (M.rows() != nv && ! (M.rows() == 1 && nv == 0)))
+            return nullptr;
+        std::vector<int> sign(cx.nVertices, 0);
+        for (unsigned long e = 0; e < cx.edges.size(); ++e) {
+            if (posE[e] < 0)
+                continue;
+            for (unsigned long v = 0; v < cx.nVertices; ++v) {
+                if (posV[v] < 0)
+                    continue;
+                long want = (v == cx.edges[e].second ? 1 : 0) -
+                    (v == cx.edges[e].first ? 1 : 0);
+                const Integer& got = M(posV[v], posE[e]);
+                if (want == 0) {
+                    if (got != 0)
+                        return nullptr;
+                    continue;
+                }
+                int sg = (got == want ? 1 : (got == -want ? -1 : 0));
+                if (sg == 0 || (sign[v] != 0 && sign[v] != sg))
+                    return nullptr;
+                sign[v] = sg;
+            }
+        }
+        std::vector<char> hasRel(cx.faces.size(), 0);
+        for (size_t j = 0; j < d->pres.countRelations(); ++j) {
+            unsigned long f = d->relFace[j];
+            hasRel[f] = 1;
+            Vector<Integer> img(ne);
+            for (const auto& t : d->pres.relation(j).terms())
+                for (unsigned long i = 0; i < ne; ++i)
+                    img[i] += H(i, t.generator) * t.exponent;
+            Vector<Integer> bdry = column(N, posF[f]);
+            Vector<Integer> neg = bdry;
+            neg.negate();
+            if (! (img == bdry || img == neg))
+                return nullptr;
+        }
+        for (unsigned long f = 0; f < cx.faces.size(); ++f)
+            if (posF[f] >= 0 && ! hasRel[f] && ! column(N, posF[f]).isZero())
+                return nullptr;
+        if (! h->isIsomorphism())
+            return nullptr;
+        return h;
+    };
+
+    // Whether f, with the Hurewicz maps hd and hr of its domain and range,
+    // abelianises to an isomorphism (if iso is true) and to the map that
+    // the chain maps induce on H_1, where CellularData has a chain map c
+    // from the domain to the range, or a chain map back from the range to
+    // the domain (cBack, for a change of coordinates).  That is, the
+    // square with the Hurewicz maps commutes; this is checked on the Smith
+    // normal form generators of the domain.
+    auto check = [](const HomGroupPresentation& f,
+            const HomMarkedAbelianGroup& hd, const HomMarkedAbelianGroup& hr,
+            const HomMarkedAbelianGroup* c,
+            const HomMarkedAbelianGroup* cBack, bool iso) {
+        MatrixInt A = abelianMatrix(f);
+        if (iso && ! HomMarkedAbelianGroup(hd.domain(), hr.domain(), A).
+                isIsomorphism())
+            return false;
+        const MarkedAbelianGroup& dom = hd.domain();
+        for (size_t j = 0; j < dom.snfRank(); ++j) {
+            Vector<Integer> v = (j < dom.countInvariantFactors() ?
+                dom.torsionRep(j) :
+                dom.freeRep(j - dom.countInvariantFactors()));
+            Vector<Integer> fwd = hr.definingMatrix() * (A * v);
+            Vector<Integer> here = hd.definingMatrix() * v;
+            if (c && hr.codomain().snfRep(fwd) !=
+                    c->codomain().snfRep(c->definingMatrix() * here))
+                return false;
+            if (cBack && cBack->codomain().snfRep(cBack->definingMatrix() *
+                    fwd) != hd.codomain().snfRep(here))
+                return false;
+        }
+        return true;
+    };
+
+    for (const Sub& s : subs) {
+        for (auto a : s.systems) {
+            const HomMarkedAbelianGroup* ha = hurewicz(loc(a, s));
+            if (! ha)
+                return false;
+            // Changes of coordinates.
+            for (auto b : s.systems) {
+                const HomGroupPresentation* f = homGroupPresentation(
+                    HomGroupPresLocator(loc(a, s), loc(b, s)));
+                const HomMarkedAbelianGroup* hb = hurewicz(loc(b, s));
+                if (! f || ! hb)
+                    return false;
+                const HomMarkedAbelianGroup* c = nullptr;
+                const HomMarkedAbelianGroup* cBack = nullptr;
+                if (a != b) {
+                    c = homGroup(HomLocator(groupLoc(a, s), groupLoc(b, s)));
+                    cBack = homGroup(HomLocator(groupLoc(b, s),
+                        groupLoc(a, s)));
+                }
+                if (! check(*f, *ha, *hb, c, cBack, true))
+                    return false;
+            }
+            // Inclusions in the manifold.
+            if (s.kind == whole_manifold || ! connected)
+                continue;
+            Corner corner = pi1Data(loc(a, s))->corner;
+            corner.facet = -1;
+            for (auto b : { STD_coord, DUAL_coord, MIX_coord }) {
+                GroupPresLocator whole(b, whole_manifold, std::nullopt,
+                    corner);
+                const HomGroupPresentation* f = homGroupPresentation(
+                    HomGroupPresLocator(loc(a, s), whole));
+                const HomMarkedAbelianGroup* hb = hurewicz(whole);
+                if (! f || ! hb)
+                    return false;
+                const HomMarkedAbelianGroup* c = homGroup(HomLocator(
+                    groupLoc(a, s), GroupLocator(1, coVariant, b, 0)));
+                if (! check(*f, *ha, *hb, c, nullptr, false))
+                    return false;
+            }
+        }
+    }
+    return true;
+}
+
+} // namespace regina
