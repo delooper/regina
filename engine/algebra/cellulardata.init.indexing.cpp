@@ -308,8 +308,6 @@ CellularData::CellularData(const Triangulation<4>& input):
 	sbiCM(4), strCM(5), schCM(4),   dbiCM(4), dtrCM(5), dchCM(4),   mbiCM(4), 
     mtrCM(5), mchCM(4), smCM(5), dmCM(5), smbCM(4), dmbCM(4), srmCM(5), drmCM(5) 
     // chain maps
-//  normalsDim4BdryFaces(0),  normalsDim4BdryEdges(0), 
-// normalsDim3BdryEdges(0), normalsDim3BdryVertices(0) // orientations
 {
  if (! input.isValid())
   throw InvalidArgument("CellularData: the triangulation must be valid");
@@ -318,8 +316,6 @@ CellularData::CellularData(const Triangulation<4>& input):
     numIdealCells, numNonIdealBdryCells, numRelativeCells, numDualRelCells, 
     numMixRelCells, numMixBdryCells, numDualBdryCells );
  buildBoundaryIndexing();
- buildExtraNormalData();     
- buildMaximalTree(); 
 
  // the 9 core chain complexes for genCC
  fillStandardHomologyCC();   fillDualHomologyCC();      fillMixedHomologyCC();
@@ -335,7 +331,6 @@ CellularData::CellularData(const Triangulation<4>& input):
   numDualBdryCells, nicIx, icIx, dcIx, bcIx,  rIx, 
   sbiCM, smCM, dmCM, strCM, schCM );
  fillNewCoordinateSystems();
- fillDualWordles();
 }
 
 // constructor for 3-manifold triangulations
@@ -344,8 +339,6 @@ CellularData::CellularData(const Triangulation<3>& input):
  rIx(4), sbiCM(3), strCM(4), schCM(3),   dbiCM(3), dtrCM(4), dchCM(3),   
  mbiCM(3), mtrCM(4), mchCM(3), smCM(4), dmCM(4), smbCM(3), dmbCM(3), 
  srmCM(4), drmCM(4) // chain maps
-//  normalsDim4BdryFaces(0),  normalsDim4BdryEdges(0), normalsDim3BdryEdges(0), 
-// normalsDim3BdryVertices(0) // orientations
 {
  if (! input.isValid())
   throw InvalidArgument("CellularData: the triangulation must be valid");
@@ -354,7 +347,6 @@ CellularData::CellularData(const Triangulation<3>& input):
     numIdealCells, numNonIdealBdryCells, numRelativeCells, numDualRelCells, 
     numMixRelCells, numMixBdryCells, numDualBdryCells );
  buildBoundaryIndexing();
- buildExtraNormalData();     buildMaximalTree(); 
 
  // the 9 core chain complexes for genCC
  fillStandardHomologyCC();   fillDualHomologyCC();      fillMixedHomologyCC();
@@ -370,7 +362,6 @@ CellularData::CellularData(const Triangulation<3>& input):
     numDualBdryCells, nicIx, icIx, dcIx, bcIx,  rIx, 
     sbiCM, smCM, dmCM, strCM, schCM );
  fillNewCoordinateSystems();
- fillDualWordles();
 }
 
 

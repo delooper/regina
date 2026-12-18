@@ -15,7 +15,6 @@ SET ( FILES
   cellulardata.init.cc.cpp
   cellulardata.init.hom.cpp
   cellulardata.init.indexing.cpp
-  cellulardata.init.pi1.cpp
   cellulardata.locators.cpp
   cellulardata.lookups.cpp
   cellulardata.output.cpp
@@ -26,7 +25,6 @@ SET ( FILES
   intersectionform.cpp
   homgrouppresentation.cpp
   markedabeliangroup.cpp
-  laurentideal.cpp
   laurentmv.cpp
   groebner.cpp
   torsionlinkingform.cpp
@@ -50,7 +48,6 @@ if (${REGINA_INSTALL_DEV})
     intersectionform.h
     homgrouppresentation.h
     markedabeliangroup.h
-    laurentideal.h
     torsionlinkingform.h
     DESTINATION "${PKGINCLUDEDIR}/algebra" COMPONENT Development)
 endif (${REGINA_INSTALL_DEV})

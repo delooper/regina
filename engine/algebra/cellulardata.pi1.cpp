@@ -941,7 +941,7 @@ struct CellularData::Pi1Impl {
      */
     bool resolve(const GroupPresLocator& g, Corner& corner, long& comp,
             bool& ideal) const {
-        homology_coordinate_system hcs = *g.hcs;
+        homology_coordinate_system hcs = g.hcs;
         bool bdry;
         switch (hcs) {
             case STD_coord: case DUAL_coord: case MIX_coord:
@@ -1075,7 +1075,7 @@ struct CellularData::Pi1Impl {
     }
 
     /**
-     * Builds the presentation for a new locator, or returns false.
+     * Builds the presentation for a locator, or returns false.
      */
     bool presentation(const GroupPresLocator& g, Pi1Data& d) const {
         Corner corner;
@@ -1083,10 +1083,10 @@ struct CellularData::Pi1Impl {
         bool ideal;
         if (! resolve(g, corner, comp, ideal))
             return false;
-        const Pi1Complex* cx = cd.pi1Complex(*g.hcs);
+        const Pi1Complex* cx = cd.pi1Complex(g.hcs);
         if (! cx)
             return false;
-        d.hcs = *g.hcs;
+        d.hcs = g.hcs;
         d.corner = corner;
         d.comp = comp;
         d.base = baseVertex(d.hcs, corner, ideal);
@@ -2291,8 +2291,6 @@ const CellularData::Pi1Complex* CellularData::pi1Complex(
 
 const CellularData::Pi1Data* CellularData::pi1Data(
         const GroupPresLocator& g) const {
-    if (! g.hcs)
-        return nullptr;
     auto it = pi1Presentations.find(g);
     if (it != pi1Presentations.end())
         return it->second.get();
@@ -2324,13 +2322,11 @@ const HomGroupPresentation* CellularData::pi1Hom(
     auto it = homGroupPresentations.find(h);
     if (it != homGroupPresentations.end())
         return it->second.get();
-    if (! h.domain->hcs || ! h.range->hcs)
-        return nullptr;
-    const Pi1Data* D = pi1Data(*h.domain);
+    const Pi1Data* D = pi1Data(h.domain);
     if (! D)
         return nullptr;
     // The range takes its corner from the domain unless one is given.
-    GroupPresLocator rl(*h.range);
+    GroupPresLocator rl(h.range);
     if (! rl.corner) {
         Corner c = D->corner;
         if (rl.sub_man == whole_manifold && (rl.hcs == STD_coord ||
@@ -2382,8 +2378,6 @@ CellularData::GroupLocator CellularData::pi1HomologyLocator(
 
 const HomMarkedAbelianGroup* CellularData::hurewiczMap(
         const GroupPresLocator& g) const {
-    if (! g.hcs)
-        return nullptr;
     auto it = hurewiczMaps.find(g);
     if (it != hurewiczMaps.end())
         return it->second.get();

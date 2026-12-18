@@ -925,9 +925,6 @@ TEST(CellularDataPi1Test, hurewicz) {
                     EXPECT_TRUE(h->isIsomorphism());
                 }
         }
-        // Legacy locators have their own Hurewicz map.
-        EXPECT_EQ(cd.hurewiczMap(PresLocator(CellularData::whole_manifold)),
-            nullptr);
         EXPECT_TRUE(cd.pi1CoordinateIsomorphismsVerified());
         // Copies keep working.
         CellularData copy(cd);
@@ -1097,8 +1094,7 @@ namespace {
                 CellularData::coVariant, CellularData::DUAL_coord, 0))->rank();
             chi += (k % 2 ? -r : r);
         }
-        std::vector<PresLocator> locs { PresLocator(
-            CellularData::whole_manifold) };
+        std::vector<PresLocator> locs;
         for (Hcs h : wholeSystems)
             locs.push_back(PresLocator(h));
         locs.push_back(PresLocator(CellularData::STD_coord,

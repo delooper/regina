@@ -48,6 +48,7 @@
 #include "algebra/homgrouppresentation.h"
 #include "algebra/grouppresentation.h"
 #include "utilities/boolset.h"
+#include "maths/laurent.h"
 #include "maths/sparsegrid.h"
 #include "maths/perm.h"
 
@@ -123,99 +124,79 @@ namespace detail {
  * integer coefficient chain complexes and maps are computed on 
  * initialization, but this is relatively quick.  
  *
- * @pre - Assumes input triangulation is valid and path-connected.
+ * @pre - Assumes input triangulation is valid.  The fundamental group,
+ *  covering space and Alexander routines also need it to be connected
+ *  (they return null or throw otherwise; see each routine).
  *
  * \testpart
  *
- * \todo  1) (a) Homomorphisms to finite groups, (b) covering spaces, 
- *        (c) Pi_2 presentations as a module over Pi_1. Immediately: pi1
- *        presentation simplification code needs smoothing, recognition code 
- *        expanding. For (a) GQuotients( F, G ) from GAP is useful.  To define,
- *        use
- *        f:=FreeGroup(n);;
- *        F:=f / [ f.1^2*f.2^3*f.1^-1, blah, blah ];; relator list
- *        G:=SmallGroup(p,q) or SymmetricGroup(n) or AlternatingGroup(n) or 
- *        DihedralGroup(n)
- *        GQuotients(F,G) lists homomorphisms F-->G up to conjugacy in G. 
- *           1 <= q <= NumberSmallGroup(p) for use in SmallGroup
- *         Structuredescription( groupobject ) eg: for i in AllSmallGroups(8) do 
- *        Display(StructureDescription(i)); od; 
- *         PerfectGroup(number), etc...
- *        Maybe create a static class SimpleListOfFiniteGroups and 
- *        BigListOfFiniteGroups, with procedures hasEpiTo. That kind of thing.  
- *        SimpleList can have simple procedures, 
- *        BigList can have more multi-threaded and sophisticated procedures. 
+ * \todo Homomorphisms to finite groups (for instance GAP's GQuotients()),
+ *        to feed coverHomology(); and Pi_2 presentations as a module
+ *        over Pi_1.
  *
- *  \todo  4) Make sure all the maximal trees are copy-constructor safe.  I 
- *        forget if the maximal trees and extra normal data has been made 
- *        copy-safe. 
- *
- * \todo \optlong We'll also eventually need maximal trees in the standard and 
- *        mixed 1-skeleton, to implement Farber-Levine pairings and Poincare 
- *        duality in covering spaces, in general. 
+ * \todo \optlong Farber-Levine pairings and Poincare duality in covering
+ *        spaces.
  *
  * \todo \optlong Make writeTextShort and writeTextLong more pleasant to look 
- *        at.  Currently it's not clear what all the computations mean.  It 
- *        could use a general re-think.  The idea now is they're never really 
- *        used for anything important so they haven't been well thought out 
- *        from the start. 
+ *        at.  Currently it's not clear what all the computations mean.
  *
  * \todo \optlong We should add Bocksteins and the long exact sequence 
  *       associated to a change-of-coefficient map.
  *
- * \todo \optlong Why not just move to monoid presentations, and kill 
- *        generators for a max tree in the presentation?   Would be more 
- *        natural and involve less re-indexing. 
+ * Guide to the cellulardata.*.cpp files:
  *
- * \todo \optlong Add orientation cocycle, as canonical element in 
- *       H^1(M;Z_2). We could give this as an explicit cocycle in
- *       H^1(M;Z_2) or perhaps it would be better to describe it as
- *       a homomorphism H_1(M,Z_2) --> Z_2 ? Explicit cocycle seems 
- *       fine. Let's return it in the dual CC coordinates. 
+ * cellulardata.cpp
+ *  - the core routines that answer requests from the precomputed pile, or
+ *    call the appropriate routines to compute the answer: 
+ *    integerChainComplex(), integerChainMap(), unmarkedGroup(),
+ *    markedGroup(), homGroup(), poincarePolynomial(), bilinearForm(),
+ *    groupPresentation(), homGroupPresentation(), stiefel_whitney().
  *
- * Guide to CellularData.*.cpp files:
+ * cellulardata.init.indexing.cpp 
+ *  - the constructors, and the routines that set up the internal indices
+ *    like icIx.
  *
- *       CellularData.cpp - contains only the core routines to call for 
- *       information stored on internal stacks, or calls appropriate routines to 
- *                       generate such information.
- *                           CellularData::integerChainComplex
- *                           CellularData::integerChainMap
- *                           CellularData::unMarkedGroup 
- *                           CellularData::markedGroup
- *                           CellularData::homGroup 
- *                           CellularData::poincarePolynomial 
- *                           CellularData::bilinearForm
- *                           CellularData::groupPresentation
- *                           CellularData::homGroupPresentation. 
- *                           CellularData::alexanderChainComplex
+ * cellulardata.init.cc.cpp, cellulardata.init.hom.cpp
+ *  - the chain complexes and chain maps of STD_coord, DUAL_coord,
+ *    MIX_coord, the boundary and the relative complexes.
  *
- *  CellularData.init.indexing.cpp 
- *  - the CellularData::CellularData(Triangulation<3> / Triangulation<4>)
- *    constructor, and the routines that set up the internal indices like icIx
+ * cellulardata.init.bdry.cpp
+ *  - the newer coordinate systems MIX_BDRY_coord, DUAL_BDRY_coord,
+ *    MIX_REL_BDRY_coord and DUAL_REL_BDRY_coord.
  *
- * CellularData.init.cc.cpp 
- *  - contains the homology chain complex initialization routines.
+ * cellulardata.components.cpp
+ *  - boundary components, and homology of single boundary components.
  *
- * CellularData.init.hom.cpp 
- *  - contains the homology chain map initialization routines. 
+ * cellulardata.pi1.cpp
+ *  - fundamental groups in STD_coord, DUAL_coord, MIX_coord and their
+ *    boundary versions, the canonical maps between them, the Hurewicz
+ *    maps, and the lifts of STD_coord and MIX_coord cells to the
+ *    universal cover.
  *
- * CellularData.init.pi1.cpp 
- *  - contains initialization routines for the fundamental groups presentations 
- *    and maps between them. This includes code to generate maximal trees in
- *    the 1-skeleta. 
+ * cellulardata.init.cover.cpp
+ *  - the lifts of DUAL_coord cells to the universal cover, and the
+ *    homology of covering spaces (coverHomology(), abelianCover()).
  *
- * CellularData.locators.cpp 
- *  - contains the Locator classes for the internal maps that store the various
- *    computations in CellularData. 
+ * cellulardata.alexmv.cpp
+ *  - the Alexander matrix, polynomial and elementary ideals.
  *
- * CellularData.lookups.cpp  
- *  - contains reverse lookups for the cell indices such as icIx, etc. 
+ * cellulardata.cup.cpp, cellulardata.spin.cpp
+ *  - cup products, and spin structures.
  *
- * CellularData.output.cpp 
- *  - contains the writeTextShort and writeTextLong routines.
+ * cellulardata.locators.cpp 
+ *  - the Locator classes that index the precomputed pile.
  *
- * CellularData.tests.cpp 
- *  - contains all the canned diagnostic tests. 
+ * cellulardata.lookups.cpp  
+ *  - reverse lookups for the cell indices such as icIx. 
+ *
+ * cellulardata.output.cpp 
+ *  - the writeTextShort and writeTextLong routines.
+ *
+ * cellulardata.tests.cpp 
+ *  - the canned diagnostic tests (chainComplexesVerified() and so on).
+ *
+ * cellulardata.simpaut.cpp
+ *  - the simplicial automorphism group (see cellulardata.simpaut.h).
  *
  * @author Ryan Budney
  */
@@ -469,10 +450,6 @@ public:
      */
     std::strong_ordering operator<=>(const ChainComplexLocator& rhs) const;
     bool operator==(const ChainComplexLocator& rhs) const = default;
-    /**
-     * Returns true if chain complex is of a boundary type. 
-     */
-    bool boundaryType() const; 
        
     void writeTextShort(std::ostream& out) const;
     void writeTextLong(std::ostream& out) const;
@@ -760,16 +737,9 @@ public:
   * CellularData::groupPresentation requires a groupPresentationLocator as
   * an argument.
   *
-  * There are two kinds of locator.  The legacy locators, made with the
-  * constructor that takes a submanifold_type first, describe the
-  * presentations built from the hybrid dual complex described at
-  * CellularData::groupPresentation(); their generators are the ones used
-  * by coverPresentation(), the wordles and the Alexander routines.
-  *
-  * The new locators, made with the constructor that takes a
-  * homology_coordinate_system first, ask for the fundamental group of
-  * the 2-skeleton of that cell decomposition: the generators are the
-  * 1-cells (in the chain complex indexing, each oriented as in the chain
+  * A locator asks for the fundamental group of the 2-skeleton of a cell
+  * decomposition of the manifold or of one boundary component: the
+  * generators are the 1-cells (in the chain complex indexing, each oriented as in the chain
   * complex) that are not in a breadth-first maximal tree grown from the
   * base point, and the relators are the boundaries of the 2-cells.  The
   * coordinate systems allowed are STD_coord, DUAL_coord and MIX_coord
@@ -777,15 +747,17 @@ public:
   * DUAL_BDRY_coord and MIX_BDRY_coord (one boundary component).
   */
  struct GroupPresLocator {
-   submanifold_type sub_man; // specify which submanifold
-   unsigned long component_index; // legacy: which component of the submanifold
    /**
-    * For the new locators: the coordinate system.  No value for the
-    * legacy locators.
+    * The coordinate system.
     */
-   std::optional<homology_coordinate_system> hcs;
+   homology_coordinate_system hcs;
    /**
-    * For the new locators with a boundary coordinate system: the index
+    * whole_manifold, or for the boundary coordinate systems,
+    * standard_boundary or ideal_boundary.
+    */
+   submanifold_type sub_man;
+   /**
+    * For the boundary coordinate systems: the index
     * of the boundary component, among those of kind \a sub_man (as in
     * components()).  No value means the only boundary component of that
     * kind (or, with whole_manifold, the only boundary component at
@@ -794,7 +766,7 @@ public:
     */
    std::optional<unsigned long> component;
    /**
-    * For the new locators: the corner that chooses the base point.  No
+    * The corner that chooses the base point.  No
     * value means the default corner: simplex 0 and its first vertex
     * that is not ideal for the whole manifold, and the first facet of
     * the boundary component (or the first corner at the ideal vertex)
@@ -803,14 +775,7 @@ public:
    std::optional<Corner> corner;
 
    /**
-    *  Initialization constructor for the legacy locators.
-    *
-    * @param ST submanfold type 
-    * @param CI component index if appropriate
-    */
-   GroupPresLocator( submanifold_type ST, unsigned long CI=0 );
-   /**
-    *  Initialization constructor for the new locators.
+    *  Initialization constructor.
     *
     * @param useHcs the coordinate system: one of STD_coord, DUAL_coord,
     *   MIX_coord, STD_BDRY_coord, DUAL_BDRY_coord or MIX_BDRY_coord.
@@ -848,9 +813,7 @@ public:
   * CellularData::homGroupPresentation requires a 
   * homGroupPresentationLocator as an argument.
   *
-  * The legacy locators, made with a submanifold_type, describe the
-  * inclusion of a boundary component in the legacy presentations.  The
-  * new locators, made from two new GroupPresLocator objects, describe
+  * A locator, made from two GroupPresLocator objects, describes
   * the canonical map between the two presentations: either the identity
   * of the manifold (or of a boundary component) written in two
   * coordinate systems, or the inclusion of a boundary component in the
@@ -858,28 +821,16 @@ public:
   * top-dimensional simplex; see Corner.
   */
  struct HomGroupPresLocator {
-   submanifold_type inclusion_sub_man; // specify which submanifold
-   unsigned long subman_component_index; // which component of the submanifold
    /**
-    * For the new locators: the domain and range.  No value for the
-    * legacy locators.
+    * The domain and range.
     */
-   std::optional<GroupPresLocator> domain, range;
+   GroupPresLocator domain, range;
 
    /**
     *  Initialization constructor.
-    * 
-    * @param ST is identifies the submanifold type for the inclusion, 
-    *       standard or ideal boundary
-    * @param CI is the index of that component. 
-    */
-   HomGroupPresLocator( submanifold_type ST, unsigned long CI=0 );
-   /**
-    *  Initialization constructor for the new locators.
     *
-    * @param dom a new locator (made with a homology_coordinate_system)
-    *   for the domain.
-    * @param ran a new locator for the range: the same submanifold as
+    * @param dom the locator of the domain.
+    * @param ran the locator of the range: the same submanifold as
     *   \a dom, or the whole manifold if \a dom is a boundary
     *   component.  If it has no corner, the corner of \a dom is used,
     *   so that the map is canonical.
@@ -921,23 +872,19 @@ public:
    */ 
   signed long sig; 
   /**
-   * The path from the basepoint of this cell to cell numbered cellNo is a 
-   * closed loop, therefore generates an element of pi1 of the fundamental
-   * group of the manifold.  This is one such representative. 
+   * The translate of the face in the universal cover, as a word in the
+   * generators of a presentation of the fundamental group.  The chain
+   * complexes built at construction leave this empty; it is used only by
+   * the internal wordled DUAL_coord complexes behind liftedBoundary().
    */
   GroupExpression trans;
    /**
     * Constructor.
     */
-  coverFacetData( unsigned long cellN, signed long Sig, const GroupExpression& word );
-   /**
-    * Copy constructor.
-    */
-  coverFacetData( const coverFacetData& cloneMe ) = default;
-   /**
-    * Assignment operator.  This replaces (not extends) the word \a trans.
-    */
-   coverFacetData& operator=(const coverFacetData &rhs) = default;
+  coverFacetData( unsigned long cellN, signed long Sig,
+      const GroupExpression& word = GroupExpression() );
+  coverFacetData( const coverFacetData& ) = default;
+  coverFacetData& operator = ( const coverFacetData& ) = default;
    /**
     * Output operator.
     */
@@ -1021,13 +968,8 @@ private:
     mutable std::map< HomLocator, std::unique_ptr< HomMarkedAbelianGroup > > homMarkedAbelianGroups;
     // for bilinear forms
     mutable std::map< FormLocator, std::unique_ptr< BilinearForm > > bilinearForms;
-    // for group presentations
-    mutable std::map< GroupPresLocator, std::unique_ptr< GroupPresentation > > groupPresentations;
-    // for homomorphisms of group presentations
+    // for the maps between fundamental group presentations
     mutable std::map< HomGroupPresLocator, std::unique_ptr< HomGroupPresentation > > homGroupPresentations;
-    // for alexander module chain complexes
-    mutable std::map< ChainComplexLocator,
-        std::unique_ptr< Matrix< Laurent<Integer> > > > alexanderChainComplexes;
 
     /**
      * What alexanderMatrix() returns, with mu, the rank of H_1.  The
@@ -1080,14 +1022,13 @@ private:
      *       maps, so boundary maps signs given by 
      *       getCodimOneObjectMapping().sign(), all ideal boundary bits given +1
      *       orientation.
-     *  icIx is Indexing for the standard cells of the ideal variety.  Ie this 
-     *       are the ideal boundaries of non-ideal cells that *have* ideal
-     *       boundaries. icIx[i][j] is stored as (i+2)*[index of (i+1)-simplex 
-     *       containing the j-th ideal i-cell in its boundary] + [the 
-     *       corresponding index of this in (i+1)-simplex]. We orient these 
-     *       cells as the boundary of this i+1-simplex, so the boundary map is
-     *       -1*sign corresponding boundary map of the i+1 simplex.
-     *       TODO: edit the above.  It no longer makes sense to me. 
+     *  icIx is Indexing for the standard cells of the ideal variety: the
+     *       ideal i-cells, which are the truncated corners of the
+     *       (i+1)-simplices at their ideal vertices.  icIx[i][j] is stored
+     *       as (i+2)*F + v, where F is the index of the (i+1)-simplex and v
+     *       is the ideal vertex of that simplex whose corner is the j-th
+     *       ideal i-cell.  For their orientations see
+     *       fillStandardHomologyCC().
      *  dcIx is Indexing for the dual cells.  dcIx[i] indexes the non-ideal, 
      *       nonboundary standard cells of dimension (3 or 4)-i. We orient 
      *       these via the getEmbeddings conventions in Regina.
@@ -1146,142 +1087,6 @@ private:
   std::vector< std::unique_ptr< MatrixInt > > sbiCM, strCM, schCM,   dbiCM, dtrCM, dchCM,   
     mbiCM, mtrCM, mchCM,  smCM, dmCM, smbCM, dmbCM, srmCM, drmCM;
 
-   /**
-    * Data that stores the maximal tree in the dual 1-skeleton.  
-    * n=dimension of top-dimensional simplices.
-    *
-    *  maxTreeStd    stores the edges dual to co-dimension 1 simplices, 
-    *                indexed by nicIx[n-1]
-    *  maxTreeStB    boundary edges dual to co-dimension 2 boundary faces, 
-    *                indexed by bcIx[n-2]
-    *  maxTreeIdB    boundary edges dual to co-dimension 2 ideal boundary faces,
-    *                indexed by icIx[n-2]
-    *  maxTreeSttIdB edges connecting top-dimensional simplices barycentres 
-    *                to boundary cd1 barycentres, indexed by icIx[n-1]
-    */
-   std::set< unsigned long > maxTreeStd, maxTreeStB, maxTreeIdB, maxTreeSttIdB; 
-    // 1-cells in maximal tree
-
-   struct dim4BoundaryFaceInclusion
-    { Face<4,3> *firsttet, *secondtet; // tet in ambient 4-manifold
-      unsigned long firstfacnum, secondfacnum; }; // triangle index in each tet
-
-   struct dim4BoundaryEdgeInclusion
-    { std::vector< Face<4,3>* > tet; // tet in ambient 4-manifold
-      std::vector< unsigned long > edgenum; // edge number in the tet.
-      std::vector< Perm<4> > edginc; }; // edge inclusion in tet.
-
-   struct dim4BoundaryVertexInclusion
-    { std::vector< Face<4,3>* > tet; // tet in ambient pentachoron.
-      std::vector< unsigned long > vrtnum; // vertex number in the tet
-      std::vector< Perm<4> > vrtinc; }; // inclusion of the vertex in the tet
-
-   struct dim3BoundaryEdgeInclusion
-    { Face<3,2> *firstfac, *secondfac;
-      unsigned long firstedgnum, secondedgnum; 
-      //Perm<3> firstperm, secondperm; // TODO check if needed? possibly not.
-    };
-
-   struct dim3BoundaryVertexInclusion
-    { std::vector< Face<3,2>* > face;
-      std::vector< unsigned long > vrtnum; 
-      std::vector< Perm<3> > vrtinc; };
-
-    /**
-     * Normal orientations for cells Regina does not naturally give normal 
-     * orientations to. We will have to build this by hand.  For a 
-     * dim4Triangulation we need to build the boundary Triangulation<3> class
-     * Ben suggests iterating through the dim4Boundary components, appending 
-     * them into an Triangulation<3> using dim4BoundaryComponent::getTriangulation
-     * and Triangulation<3>::insertTriangulation.  Building up the Triangulation<3>
-     *  -> Triangulation<4> indices using dim4BoundaryComponent::getEdge 
-     * getFace, etc, maps.  Then we can build the classes below.  For 3-manifold
-     * and boundary 2-manifold triangulations we'll likely have to build these
-     *  by hands.  The edges shouldn't be bad, the vertices might take work.
-     *
-     * normalsDim4BdryFaces is a vector that assigns to the i-th boundary face 
-     * [tri4->getFace(bcIx[2][i])] the two boundary tetrahedra that contain 
-     * it and the face number of the face in the tetrahedron. 
-     *
-     * normalsDim4BdryEdges is a vector that assigns to the i-th boundary 
-     * edge [tri4->getFace(bcIx[1][i])] the circle of tetrahedra incident to 
-     * that edge, with edginc[2] and edginc[3] forming the 
-     *  normal orientation in agreement with the indexing of tet. 
-     *
-     * normalsDim4BdryVertices is a vector that assigns to the i-th boundary 
-     * vertex  [tri4->getVertex(bcIx[0][i])] the sphere of tetrahedra incident
-     * to that vertex, with vrtinc[1], vrtinc[2], vrtinc[3] forming a normal
-     * orientation.
-     *
-     * normalsDim3BdryEdges is a vector that assigns to the i-th boundary face 
-     * [tri3->getEdge(bcIx[1][i])] the two boundary faces that contain it and 
-     * the edge number of the edge in the Face<3,2>.  firstperm and secondperm
-     * describe where the edge vertices 0, 1 get sent to in the face, with 2 
-     * going to the edge number in the face. 
-     *
-     * normalsDim3BdryVertices is a vector that assigns to the i-th boundary 
-     * vertex [tri3->getVertex(bcIx[0][i])] the circle of faces incident to 
-     * that vertex, with vrtinc[1] and vrtinc[2] forming the normal orientation 
-     * in agreement with the indexing of face.  
-     */
-   std::vector< dim4BoundaryFaceInclusion >   normalsDim4BdryFaces;
-   std::vector< dim4BoundaryEdgeInclusion >   normalsDim4BdryEdges;  
-   std::vector< dim4BoundaryVertexInclusion > normalsDim4BdryVertices;
-   std::vector< dim3BoundaryEdgeInclusion >   normalsDim3BdryEdges;
-   std::vector< dim3BoundaryVertexInclusion > normalsDim3BdryVertices; 
-
-   /**
-    * Keeps track of numbers of standard and ideal boundary components. 
-    * Eventually used to initialize length of stdBdryPi1Gen and idBdryPi1Gen 
-    * lengths. These are initialized in buildMaximalTree()
-    */
-   unsigned long numStdBdryComps, numIdealBdryComps;
-
-    /**
-     * Given a co-dimension 1 object in the standard boundary of the 
-     * triangulation, you'd sometimes like to know which boundary component 
-     * it belongs to. This stores those indices in a vector. 
-     * Input is the bcIx[n-2] index. Initialized in buildMaximalTree()
-     */
-   std::vector< unsigned long > stdBdryCompIndexCD1;
-    /**
-     * Given a co-dimension 1 object in the standard boundary of the 
-     * triangulation, you'd sometimes like to know which boundary component 
-     * it belongs to. This stores those indices in a vector. 
-     *  Input is the icIx[n-2] index. Initialized in buildMaximalTree()
-     */
-   std::vector< unsigned long > idBdryCompIndexCD1; 
-   /**
-    * Given the i-th std boundary component, the j-th generator of pi1 of this
-    * component is represented by bcIx[n-2][ stdBdryPi1Gen[i][j] ] Initialized 
-    * in buildMaximalTree()
-    */
-   std::vector< std::vector< unsigned long > > stdBdryPi1Gen;
-   /**
-    * Given ideal boundary component i, the j-th generator of pi1 of this
-    * component is represented by icIx[n-2][ stdBdryPi1Gen[i][j] ] Initialized
-    * in buildMaximalTree()
-    */
-   std::vector< std::vector< unsigned long > > idBdryPi1Gen;
-
-    /**
-     * Routine returns true if and only if tet is represents an edge in the 
-     * maximal tree for the dual 1-skeleton of the triangulation. Any 
-     * tetrahedron from the triangulation can potentially represent an edge. 
-     * Corresponds to maxTreeStd, maxTreeStB, maxTreeIdB, and MaxTreeSttIdB 
-     * respectively.
-     */
-    bool inMaximalTree(const Face<4,3>* tet) const;
-    bool inMaximalTree(const Face<4,2>* fac) const;
-    bool inMaximalTree(const Face<4,3>* tet, unsigned long num) const;
-    bool inMaximalTree(const Simplex<4>* pen, unsigned long num) const;
-    /**
-     * Same routines for 3-dimensional triangulations.
-     */
-    bool inMaximalTree(const Face<3,2>* fac) const;
-    bool inMaximalTree(const Face<3,1>* edg) const;
-    bool inMaximalTree(const Face<3,2>* fac, unsigned long num) const;
-    bool inMaximalTree(const Simplex<3>* tet, unsigned long num) const;
     
  public:
    /**
@@ -1334,15 +1139,6 @@ private:
    unsigned long rIxLookup(const Face<4,3>* tet) const;
    unsigned long rIxLookup(const Simplex<4>* pen) const;
 
-   unsigned long pi1Lookup(const Face<4,3>* tet) const;
-   unsigned long pi1Lookup(const Face<4,2>* fac) const;
-   unsigned long pi1Lookup(const Face<4,3>* tet, unsigned long num) const;
-   unsigned long pi1Lookup(const Simplex<4>* pen, unsigned long num) const;
-   unsigned long pi1Lookup(const Face<3,2>* fac) const;
-   unsigned long pi1Lookup(const Face<3,1>* edg) const;
-   unsigned long pi1Lookup(const Face<3,2>* fac, unsigned long num) const;
-   unsigned long pi1Lookup(const Simplex<3>* tet, unsigned long num) const;
-
    /**
     * Returns the Triangulation<3>/Triangulation<4> index of the cell with 
     * CellularData STD_coord index idx.  
@@ -1366,11 +1162,16 @@ private:
     */
    unsigned long dcIndex( const unsigned long dim, 
                           const unsigned long idx ) const; // dcIx
-   /* ??
+   /**
+    * Returns the Triangulation<3>/Triangulation<4> index of the cell with 
+    * CellularData STD_BDRY_coord index idx, among the cells that are not
+    * ideal.
     */
    unsigned long bcIndex( const unsigned long dim, 
                           const unsigned long idx ) const; // bcIx;
-   /* ??
+   /**
+    * Returns the Triangulation<3>/Triangulation<4> index of the cell with 
+    * CellularData STD_REL_BDRY_coord index idx.
     */
    unsigned long rIndex( const unsigned long dim, 
                          const unsigned long idx ) const; // rIx;
@@ -1400,15 +1201,12 @@ private:
     * See cellulardata.init.bdry.cpp.  Must be called after fillChainMaps().
     */
    void fillNewCoordinateSystems();
-   void fillDualWordles();
    template <int n>
    std::vector<bool> spinObstructionGeometric(const Triangulation<n>& tri,
        const std::vector<bool>& section) const;
    template <int n>
    std::vector<bool> spinObstructionCombinatorial(
        const Triangulation<n>& tri, const std::vector<bool>& section) const;
-   template <int n>
-   void fillDualWordles(const Triangulation<n>& tri);
    /**
     * The DUAL_coord boundary maps lifted to the universal cover (the
     * wordles, for k = 1, ..., n), where cross(s, a) is the word for
@@ -1417,30 +1215,8 @@ private:
    template <int n, typename Cross>
    std::vector< std::unique_ptr< ccMapType > > dualWordles(
        const Triangulation<n>& tri, const Cross& cross) const;
-   /**
-    * The homology of the cover given by the permutations rep (of degree
-    * deg), from the wordles of dimensions 1, ..., n.
-    */
-   std::vector<AbelianGroup> coverHomologyFrom(
-       const std::vector<const ccMapType*>& wordles,
-       const std::vector<std::vector<unsigned long>>& rep,
-       size_t deg) const;
    template <int n>
    void fillNewCoordinateSystems(const Triangulation<n>& tri);
-
-   /**
-    * internal routine to build the maximal tree in the dual 1-skeleton,
-    * suitable for computing pi1 information about the manifold. Called after
-    * buildExtraNormalData() and before buildFundGrpPres()
-    */
-   void buildMaximalTree();
-
-   /**
-    *  Routine constructs tables normalsDim4BdryFaces normalsDim4BdryEdges 
-    *  normalsDim3BdryEdges normalsDim3BdryVertices for homology and fundamental 
-    *  group computations.  Called before buildMaximalTree()
-    */
-   void buildExtraNormalData();
 
    /**
     * Boundary components, in the order of Regina's own
@@ -1490,14 +1266,7 @@ private:
        MatrixInt& N) const;
 
    /**
-    * Internal routine to construct the fundamental group presentation for the 
-    * ambient manifold.
-    */
-   void buildFundGrpPres() const;
-
-   /**
-    * Internal data for the presentations of the new GroupPresLocator
-    * objects (the ones made with a coordinate system); see
+    * Internal data for the fundamental group presentations; see
     * cellulardata.pi1.cpp.
     *
     * A Pi1Complex is the 2-skeleton of one of the cell decompositions
@@ -1539,7 +1308,7 @@ private:
    // under the one with its corner filled in; both share one Pi1Data.
    mutable std::map< GroupPresLocator, std::shared_ptr<const Pi1Data> >
        pi1Presentations;
-   // The Hurewicz maps of the new locators, keyed like pi1Presentations.
+   // The Hurewicz maps, keyed like pi1Presentations.
    mutable std::map< GroupPresLocator,
        std::unique_ptr< HomMarkedAbelianGroup > > hurewiczMaps;
    /**
@@ -1554,7 +1323,7 @@ private:
     */
    const Pi1Complex* pi1Complex(homology_coordinate_system hcs) const;
    /**
-    * The presentation data for a new GroupPresLocator, or null if the
+    * The presentation data for a GroupPresLocator, or null if the
     * request is invalid.
     */
    const Pi1Data* pi1Data(const GroupPresLocator& g) const;
@@ -1575,7 +1344,7 @@ private:
    mutable std::map< GroupPresLocator, std::shared_ptr<const Lifts> >
        liftCache;
    /**
-    * The lifts for a new locator of the whole manifold in STD_coord,
+    * The lifts for a locator of the whole manifold in STD_coord,
     * DUAL_coord or MIX_coord, built on first use; null if the locator
     * describes no such presentation.  See cellulardata.init.cover.cpp.
     */
@@ -1727,21 +1496,7 @@ public:
     long int signature() const;
 
     /**
-     * This returns the Hurewicz map.  It is the natural homomorphism from 
-     * the fundamental group to the 1st homology group.  We store the
-     * Hurewicz map as a matrix whose i-th column is the image of the i-th
-     * generator of groupPresentation(GroupPresLocator(whole_manifold, 0))
-     * in the DUAL_coord version of H_1 with integer coefficients, in the
-     * SNF coordinates of markedGroup(GroupLocator(1, coVariant, 
-     * DUAL_coord, 0)) (so it has snfRank() rows).
-     *
-     * \apinotfinal
-     */
-    MatrixInt hurewicz_map_H1() const;
-
-    /**
-     * The Hurewicz map for a new group presentation locator (one made
-     * from a homology_coordinate_system; see GroupPresLocator).  This is
+     * The Hurewicz map for a group presentation locator.  This is
      * the isomorphism from the abelianisation of groupPresentation(g), as
      * GroupPresentation::markedAbelianisation() gives it, to H_1 of the
      * same manifold or boundary component in the same coordinate system,
@@ -1751,8 +1506,7 @@ public:
      * maximal tree.  The word read around each 2-cell goes to the
      * boundary of that 2-cell, so this is a map of chain complexes.
      *
-     * @return the map, or null if \a g is a legacy locator or
-     *  groupPresentation(g) is null.
+     * @return the map, or null if groupPresentation(g) is null.
      */
     const HomMarkedAbelianGroup* hurewiczMap( const GroupPresLocator& g )
         const;
@@ -1769,22 +1523,22 @@ public:
      * spinObstruction(). 
      *
      * \apinotfinal We'll repackage this routine before CellularData is
-     *  released.  I should also implement i==2 to give tests for the
-     *  spin structures paper. 
+     *  released.
      */
     std::vector< bool > stiefel_whitney( unsigned long i ) const;
 
     /**
-     * This is a rephrasing of the 1st Stiefel-Whitney class but in terms
-     * of the fundamental group.  The value of this vector on k is the
-     * evaluation of the Stiefel-Whitney class on the k-th generator of 
-     * groupPresentation(GroupPresLocator(whole_manifold, 0)): true when
-     * that loop reverses orientation. 
+     * The 1st Stiefel-Whitney class as a homomorphism from the
+     * fundamental group to Z_2.  Entry k is true when the k-th generator
+     * of groupPresentation(g) is an orientation-reversing loop.
      *
-     * \apinotfinal We'll repackage this routine before CellularData is
-     *  released.
+     * @param g a locator of the fundamental group of the whole manifold,
+     *  in STD_coord, DUAL_coord or MIX_coord.
+     * @throws InvalidArgument if \a g is not such a locator, or the
+     *  manifold is not connected.
      */
-    std::vector< bool > PI1_stiefel_whitney1() const;
+    std::vector< bool > pi1StiefelWhitney1( const GroupPresLocator& g )
+        const;
 
     /**
      *  The obstruction to extending a simplicial section over the dual
@@ -1911,7 +1665,7 @@ public:
     bool intersectionFormsVerified() const;
 
     /**
-     * Checks the fundamental groups of the new locators (see
+     * Checks the fundamental groups of the locators (see
      * GroupPresLocator) against homology.  For the whole manifold (if it
      * is connected) and for each boundary component, in each coordinate
      * system that supports it, this checks that:
@@ -2009,13 +1763,12 @@ public:
     /**
      *  Computes an BilinearForm or retrieves it from the precomputed pile. 
      *
-     *  At present there's plans for 5 bilinear form types that will be 
-     *  requestable.  This procedure is not fully implemented yet and 
-     *  potentially buggy.  
+     *  The answer is null for requests that are not implemented.
      *
-     *  1) Homology-Cohomology pairing <.,.>  ? ie:
-     *     H_i(M;R) x H^i(M;R) --> R  where R is the coefficients
-     *     
+     *  1) Homology-Cohomology pairing (evaluationForm):
+     *     H_i(M;R) x H^i(M;R) --> R  where R is the coefficients, with
+     *     both groups in the same coordinate system.
+     *
      *
      *  2) Intersection product  
      *     (dual)H_i(M;R) x (std rel bdry)H_j(M;R) --> (mix)H_{(i+j)-n}(M;R)
@@ -2023,7 +1776,7 @@ public:
      *     (std)H_i(M;R) x (std rel bdry)H_j(M;R) --> (mix)H_{(i+j)-n}(M;R)
      *
      *  3) Torsion linking form    ie: tH_i(M;Z) x tH_j(M;Z) --> Q/Z 
-     *     (not yet implemented)   when i+j=n-1, i,j>0. 
+     *     when i+j=n-1, i,j>0. 
      *      So for 3-manifolds only defined for i,j = 1,1
      *	      and for 4-manifolds i,j=1,2 or 2,1. 
      *      Present implementation has The range of the form in Q/Z will be 
@@ -2032,9 +1785,10 @@ public:
      *      the range as Z_k with trivial presentations            
      *   trivial presentation 0 --> Z --k--> Z ---> Z_k ---> 0
      *
-     *  4) cup products           ie: H^i(M;R) x H^j(M;R) --> H^{i+j}(M;R)
-     *     (not yet implemented)           various coordinate systems  TODO
-     *     
+     *  4) cup products (cupproductForm)  ie: H^i(M;R) x H^j(M;R) -->
+     *     H^{i+j}(M;R), with both domains contravariant in MIX_coord or
+     *     MIX_REL_BDRY_coord (giving H^*(M) or H^*(M, boundary)) and the
+     *     same coefficients.
      */
     const BilinearForm* bilinearForm( const FormLocator &f_desc ) const;
 
@@ -2043,8 +1797,7 @@ public:
      *  There is the fundamental group of the entire manifold, and fundamental
      *  groups of the various boundary components.
      *
-     *  <b>New locators.</b>  For a locator made from a
-     *  homology_coordinate_system (see GroupPresLocator), this is the
+     *  For a locator (see GroupPresLocator), this is the
      *  fundamental group of the 2-skeleton of that cell decomposition of
      *  the manifold (STD_coord, DUAL_coord or MIX_coord) or of one boundary
      *  component (STD_BDRY_coord, DUAL_BDRY_coord or MIX_BDRY_coord),
@@ -2064,97 +1817,23 @@ public:
      *  more than one boundary component of that kind, a corner in the
      *  wrong place, DUAL_BDRY_coord for an ideal triangulation, or a
      *  relative coordinate system.
-     *
-     *  <b>Legacy locators.</b>  For a locator made from a
-     *  submanifold_type, the presentation is built from the hybrid dual
-     *  complex below; its generators are the ones used by
-     *  coverPresentation(), the wordles and the Alexander routines.
-     *
-     *  The fundamental groups are computed by first finding a maximal tree in 
-     *  the dual 1-skeleton to the manifold.  Unlike Triangulation<3> and 
-     *  Triangulation<4>'s maximal forest routines, this routine produces a 
-     *  maximal tree in the dual 1-skeleton that restricts to maximal trees in 
-     *  the boundary and ideal boundaries of the manifold. So it is quite a bit 
-     *  larger in general than the Triangulation<3> and Triangulation<4> routine
-     *  outputs. But this allows for computations of maps between groups.
-     *  The generators of pi1 are the dual 1-cells not in the maximal tree. 
-     *  They are indexed in this order:
-     *
-     *  First the dual 1-cells that cross co-dimension 1 simplices from the 
-     *  triangulation.  Second the dual 1-cells in the standard boundary that 
-     *  cross co-dimension 2 simplices from the boundary triangulation. 
-     *  Third, the dual 1-cells in the ideal boundary that cross co-dimension 
-     *  2 ideal simplices from the ideal boundary triangulation. 
-     *  Fourth, the dual 1-cells connecting top-dimensional simplex barycentres
-     *  to ideal boundary simplex barycentres.
      */
     const GroupPresentation* groupPresentation( 
           const GroupPresLocator &g_desc ) const;
-
-    /**
-     *  The presentation of the fundamental group that the wordles of
-     *  DUAL_coord are written in.  This is
-     *  *groupPresentation(GroupPresLocator(whole_manifold, 0)), with its
-     *  generators exactly as described there (it is not simplified).
-     *
-     *  The DUAL_coord chain complex stored by this class is the cellular
-     *  chain complex of the universal cover, as a complex of free
-     *  Z[pi1]-modules: the "trans" field of each boundary incidence says
-     *  which translate of the lift of the face appears.
-     */
-    const GroupPresentation& coverPresentation() const;
-
-    /**
-     *  The generator of coverPresentation() that corresponds to crossing
-     *  the given codimension-1 face of the triangulation, from its
-     *  embedding(0) to its embedding(1).
-     *
-     *  @param facet the index of a codimension-1 face (a triangle of a
-     *   3-manifold triangulation, or a tetrahedron of a 4-manifold
-     *   triangulation).
-     *  @return the generator, or -1 if crossing this face is trivial
-     *   (that is, the face is in the maximal tree or on the boundary).
-     */
-    long coverGenerator(unsigned long facet) const;
-
-    /**
-     *  Computes the homology of the covering space of the manifold given
-     *  by a permutation representation of its fundamental group, using
-     *  the DUAL_coord cell structure lifted to the cover.
-     *
-     *  \pre the manifold is connected.
-     *
-     *  @param rep one permutation for each generator of
-     *   coverPresentation(), all of the same degree d.  The permutation
-     *   for generator g is given by its images: g sends i to rep[g][i].
-     *   A word acts by applying its generators from left to right.
-     *  @return the groups H_0, ..., H_n of the degree d cover, where n is
-     *   the dimension.  For a manifold with real boundary this is the
-     *   homology of the cover itself; for an ideal triangulation it is the
-     *   homology of the cover of the compact manifold with the ideal
-     *   vertices truncated.
-     *  @throws InvalidArgument if the permutations do not all have the
-     *   same degree, are not permutations, or do not satisfy the relations
-     *   of coverPresentation().
-     */
-    std::vector<AbelianGroup> coverHomology(
-        const std::vector<std::vector<unsigned long>>& rep) const;
 
     /**
      *  Computes the homology of the covering space of the manifold given
      *  by a permutation representation of the fundamental group described
      *  by a group presentation locator.
      *
-     *  For a new locator (see GroupPresLocator) of the whole manifold, in
+     *  For a locator (see GroupPresLocator) of the whole manifold, in
      *  STD_coord, DUAL_coord or MIX_coord with any corner, \a rep gives
      *  one permutation for each generator of groupPresentation(g), all of
      *  the same degree d; the permutation for generator x sends i to
      *  rep[x][i], and a word acts by following its generators from left to
      *  right (the monodromy of the cover as each loop is walked).  The
      *  cells of that coordinate system are lifted to the cover directly
-     *  (see liftedBoundary() and coverBoundaryMap()).  For the legacy
-     *  locator
-     *  GroupPresLocator(whole_manifold, 0) this is coverHomology(rep).
+     *  (see liftedBoundary() and coverBoundaryMap()).
      *
      *  @return the groups H_0, ..., H_n of the degree d cover, where n is
      *   the dimension: of the cover itself for a manifold with real
@@ -2170,7 +1849,7 @@ public:
 
     /**
      *  The boundary of a cell lifted to the universal cover, in the
-     *  coordinate system of a new presentation locator \a g of the whole
+     *  coordinate system of a presentation locator \a g of the whole
      *  manifold (STD_coord, DUAL_coord or MIX_coord, with any corner).
      *
      *  Each cell is lifted so that its base point lies over the base
@@ -2182,7 +1861,7 @@ public:
      *  Summing the signs of the faces of a cell gives the column of
      *  integerChainComplex() for that cell.
      *
-     *  @param g a new locator of the whole manifold, in STD_coord,
+     *  @param g a locator of the whole manifold, in STD_coord,
      *   DUAL_coord or MIX_coord.
      *  @param k the dimension of the cell, from 1 to the dimension of
      *   the manifold.
@@ -2244,8 +1923,7 @@ public:
      *  Describes the homomorphisms between the presentations given by
      *  groupPresentation().
      *
-     *  <b>New locators.</b>  For a locator made from two new
-     *  GroupPresLocator objects, this is the canonical map between the two
+     *  This is the canonical map between the two
      *  presentations: a change of coordinates (the domain and range
      *  describe the same manifold or boundary component), which is an
      *  isomorphism and is returned with its inverse, or the inclusion of a
@@ -2259,56 +1937,17 @@ public:
      *  either presentation is, if the corners lie in different simplices,
      *  or if there is no such map (for example, from the manifold to a
      *  boundary component).
-     *
-     *  <b>Legacy locators.</b>  Describes the homomorphisms from the
-     *  fundamental group of the boundary components to the fundamental
-     *  group of the manifold's components. This routine uses the dual
-     *  cellular coordinates, constructing a maximal forest in the dual
-     *  1-skeleton which restricts to maximal forests in the boundary and
-     *  ideal boundary components.
      */
     const HomGroupPresentation* homGroupPresentation( 
             const HomGroupPresLocator &h_desc ) const;
 
     /**
-     * Chain complex for the Alexander module of the manifold.  Returns nullptr 
-     * if this does not make sense -- i.e. if the 1st Betti number of the
-     * manifold is not 1. Presently only the C_2 -> C_1 -> C_0 part of the 
-     * complex is defined, in dual coordinates, for 4-manifolds.
-     */
-    const Matrix< Laurent<Integer> >* 
-          alexanderChainComplex( const ChainComplexLocator &a_desc ) const;
-
-    /**
-     *  Computes the presentation matrix for the 1-dimensional Alexander module. 
-     *  Returns null if rank H1 != 1. 
-     */
-    std::unique_ptr< Matrix< Laurent<Integer> > > 
-            alexanderPresentationMatrix() const;
-
-    /**
-     *  Computes an elementary ideal of the H1 Alexander module. Tries to
-     *  reduce it as much as possible.
-     *
-     *  @param k which elementary ideal: k = 0 (the default) gives the 
-     *   first elementary ideal E_0, generated by the maximal minors of 
-     *   the presentation matrix, whose generator (when principal) is the 
-     *   Alexander polynomial.  In general E_k is generated by the minors 
-     *   of size (number of generators - k), so E_0 is contained in E_1, 
-     *   which is contained in E_2, and so on; E_k is the unit ideal once 
-     *   k reaches the number of generators.
-     *
-     *  \exception FailedPrecondition H_1 does not have rank one.
-     */
-    LaurentIdeal alexanderIdeal(unsigned long k = 0) const;
-
-    /**
      *  The Alexander matrix over Z[t_1^±1, ..., t_mu^±1], where mu is the
      *  rank of H_1 and t_1, ..., t_mu are the free generators of the
-     *  abelianisation of groupPresentation(GroupPresLocator(whole_manifold,
-     *  0)) in its Smith normal form basis.  This is the boundary map
-     *  C_2 -> C_1 of the universal free abelian cover in DUAL_coord, with
-     *  the maximal tree collapsed: one row for each generator of that
+     *  abelianisation of groupPresentation(GroupPresLocator(DUAL_coord))
+     *  in its Smith normal form basis.  This is the boundary map
+     *  C_2 -> C_1 of the universal free abelian cover in DUAL_coord (see
+     *  liftedBoundary()), with the maximal tree collapsed: one row for each generator of that
      *  presentation (a dual 1-cell not in the tree) and one column for
      *  each dual 2-cell.  It presents the Alexander module of the pair
      *  H_1(X~, p~).
@@ -2348,9 +1987,9 @@ public:
      *  E_0 is contained in E_1, which is contained in E_2, and so on;
      *  E_k is the unit ideal for k >= g.  The module presented is that of
      *  the pair (X~, p~), so this is the convention of Crowell and Fox:
-     *  for a knot E_0 = 0 and E_1 = (Delta).  When mu = 1, E_k here equals
-     *  alexanderIdeal(k - 1) for k >= 1 (alexanderIdeal() uses the module
-     *  H_1(X~), and H_1(X~, p~) = H_1(X~) + Z[t^±1]).
+     *  for a knot E_0 = 0 and E_1 = (Delta).  When mu = 1, E_k here is the
+     *  (k-1)-st elementary ideal of the module H_1(X~), since
+     *  H_1(X~, p~) = H_1(X~) + Z[t^±1].
      *
      *  The minors are computed with FLINT, after eliminating unit entries,
      *  and added in batches, skipping those already in the ideal.  The
@@ -2413,9 +2052,7 @@ inline CellularData::CellularData(const CellularData& g) :
         markedAbelianGroups(detail::cloneMap(g.markedAbelianGroups)),
         homMarkedAbelianGroups(detail::cloneMap(g.homMarkedAbelianGroups)),
         bilinearForms(detail::cloneMap(g.bilinearForms)),
-        groupPresentations(detail::cloneMap(g.groupPresentations)),
         homGroupPresentations(detail::cloneMap(g.homGroupPresentations)),
-        alexanderChainComplexes(detail::cloneMap(g.alexanderChainComplexes)),
         alexanderMatrixCache(g.alexanderMatrixCache ?
             std::make_unique<AlexanderMatrixData>(*g.alexanderMatrixCache) :
             nullptr),
@@ -2459,11 +2096,6 @@ inline CellularData::CellularData(const CellularData& g) :
     std::copy(g.numMixRelCells, g.numMixRelCells + 5, numMixRelCells);
     std::copy(g.numMixBdryCells, g.numMixBdryCells + 4, numMixBdryCells);
     std::copy(g.numDualBdryCells, g.numDualBdryCells + 4, numDualBdryCells);
-
-    // These store pointers into the triangulation, and so must be rebuilt
-    // using our own copy of the triangulation.
-    buildExtraNormalData();
-    buildMaximalTree();
 }
 
 } // namespace regina

@@ -36,7 +36,6 @@ void CellularData::fillStandardToMixedHomCM()
 {
  unsigned long aDim( (tri4!=nullptr) ? 4 : 3 );
  ccMapType* CM(nullptr); // pointer to an NSparseGrid< coverFacetData > 
- GroupExpression wordle; // temp
  for (unsigned d=0; d<=aDim; d++) smCM[d] = std::make_unique<MatrixInt>( numMixCells[d], numStandardCells[d] ); // TODO: erase
  long int delta[aDim]; 
  for (unsigned long d=0; d<aDim; d++) 
@@ -51,16 +50,14 @@ void CellularData::fillStandardToMixedHomCM()
        for (unsigned long i=0; i<=d; i++)
         {
          (*smCM[d])( (d+1)*j + i, j ) = 1; 
-         // TODO fill wordle
          CM->setEntry( MultiIndex< unsigned long >( j, i ),
-                       coverFacetData( (d+1)*j + i, 1, wordle ) );
+                       coverFacetData( (d+1)*j + i, 1) );
         }
      else 
         {
         (*smCM[d])( delta[d] + j, j ) = 1;
-        // TODO fill wordle
         CM->setEntry( MultiIndex< unsigned long >( j, 0 ),
-                      coverFacetData( delta[d] + j, 1, wordle ) );
+                      coverFacetData( delta[d] + j, 1) );
         }
     } // j for loop
 

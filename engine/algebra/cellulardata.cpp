@@ -985,63 +985,17 @@ const BilinearForm* CellularData::bilinearForm(
  return nullptr;
 }
 
-const GroupPresentation* CellularData::groupPresentation( 
+const GroupPresentation* CellularData::groupPresentation(
         const GroupPresLocator &g_desc ) const
 {
- if (g_desc.hcs) {
-   const Pi1Data* d = pi1Data(g_desc);
-   return d ? &d->pres : nullptr;
- }
- // various bail triggers
- if ( (g_desc.sub_man==whole_manifold) && 
-      (g_desc.component_index != 0) ) return nullptr;
- if ( (g_desc.sub_man==ideal_boundary) &&    
-      (g_desc.component_index >= numIdealBdryComps) ) return nullptr;
- if ( (g_desc.sub_man==standard_boundary) && 
-      (g_desc.component_index >= numStdBdryComps) )   return nullptr;
-
- auto p = groupPresentations.find(g_desc);
- if (p != groupPresentations.end()) return p->second.get();
-
- // Compute all presentations (if we have not done so already), and try
- // once more.  If the presentation still does not exist then the request
- // was invalid.
- if (groupPresentations.empty()) {
-   buildFundGrpPres();
-   p = groupPresentations.find(g_desc);
-   if (p != groupPresentations.end()) return p->second.get();
- }
- return nullptr;
+ const Pi1Data* d = pi1Data(g_desc);
+ return d ? &d->pres : nullptr;
 }
 
-const HomGroupPresentation* CellularData::homGroupPresentation( 
+const HomGroupPresentation* CellularData::homGroupPresentation(
       const HomGroupPresLocator &h_desc ) const
 {
- if (h_desc.domain || h_desc.range) {
-   if (! (h_desc.domain && h_desc.range))
-     return nullptr;
-   return pi1Hom(h_desc);
- }
- // various bail triggers: only inclusions of boundary components are
- // available.
- if (h_desc.inclusion_sub_man==whole_manifold) return nullptr;
- if ( (h_desc.inclusion_sub_man==ideal_boundary) &&    
-      (h_desc.subman_component_index >= numIdealBdryComps) ) return nullptr;
- if ( (h_desc.inclusion_sub_man==standard_boundary) && 
-      (h_desc.subman_component_index >= numStdBdryComps) )   return nullptr;
-
- auto p = homGroupPresentations.find(h_desc);
- if (p != homGroupPresentations.end()) return p->second.get();
-
- // Compute all presentations (if we have not done so already), and try
- // once more.  If the homomorphism still does not exist then the request
- // was invalid.
- if (groupPresentations.empty()) {
-   buildFundGrpPres();
-   p = homGroupPresentations.find(h_desc);
-   if (p != homGroupPresentations.end()) return p->second.get();
- }
- return nullptr;
+ return pi1Hom(h_desc);
 }
 
 unsigned long CellularData::components( submanifold_type ctype ) const
@@ -1156,262 +1110,6 @@ const MatrixInt* CellularData::integerChainMap(
   }
  // return nullptr if an invalid request
  return nullptr;
-}
-
-unsigned long num_less_than(const std::set<unsigned long> &thelist, 
-                            const unsigned long &obj); // forward declaration.
-
-// Eventually this should return the appropriate map from the (a_desc)-stage 
-//  of the chain complex for the Alexander module.  The current algorithm is 
-//  a hack, but until all the appropriate `wordles' are computed in
-//  ncellulardata.init.cc.cpp, this is all that's available. 
-//
-// At present this algorithm collapses the maximal tree in the 1-skeleton 
-// of the dual CW-decomposition.  Assumes triangulation is connected. 
-// So the 1->0 chain map is just a [t^a-1, ..., t^p-1] type of matrix.  
-const Matrix< Laurent<Integer> >* 
- CellularData::alexanderChainComplex( 
-     const ChainComplexLocator &a_desc ) const
-{ 
- std::map< ChainComplexLocator, std::unique_ptr< Matrix< 
-            Laurent<Integer> > > >::const_iterator p;
- ChainComplexLocator range_desc(a_desc); range_desc.dim--;
- // reasons for giving up.
- p = alexanderChainComplexes.find(a_desc);
- if (p != alexanderChainComplexes.end()) return p->second.get();
- ccCollectionType::const_iterator q; q = genCC.find(a_desc);
- if (q == genCC.end()) return nullptr; // that chain complex does not exist!
- if (a_desc.hcs != DUAL_coord) return nullptr; 
- if ((a_desc.dim > 2) || (a_desc.dim<1)) return nullptr; 
- // get to work, no reason to give up. 
- std::set< unsigned long > maxTreedcIx; 
- // dcIx index vs. nicIx[dim-1] indices of max tree maxTreeStd
- for (std::set<unsigned long>::const_iterator i=maxTreeStd.begin(); 
-                                              i!=maxTreeStd.end(); i++)
-  { // this is a local def.
-   if (tri3) if (!tri3->triangle( nicIx[2][*i] )->isBoundary()) 
-              maxTreedcIx.insert( dcIxLookup( tri3->triangle( nicIx[2][*i] ) ) );
-   if (tri4) if (!tri4->tetrahedron( nicIx[3][*i] )->isBoundary()) 
-                 maxTreedcIx.insert( 
-                   dcIxLookup( tri4->tetrahedron( nicIx[3][*i] ) ) );
-  }
-  // this is a sparse grid of coverFacetData from the chain complex.
-  CellularData::ccMapType thisCC( *q->second ); 
-  // fundamental group and its abelianization. 
-  const GroupPresentation* pi1( groupPresentation( 
-                                GroupPresLocator( whole_manifold, 0 ) ) );
-  MarkedAbelianGroup pi1Ab( pi1->markedAbelianisation() );
-  // The Alexander module only makes sense here when b_1 = 1.
-  if (pi1Ab.rank() != 1) return nullptr;
-  // We adapt the chain complex because of the reduced number of 0 and 1-cells, 
-  // since we're using a maximal tree in dual 1-skeleton to reduce the cell 
-  // structure. this is an ad-hoc solution since we don't have good 
-  // algorithms implemented to compute homology of chain complexes over a 
-  // single-variable Laurent polynomial ring implemented.
-  Matrix<Laurent<Integer> >* buildMat( nullptr ); 
-  unsigned long ranDim; unsigned long domDim; 
-   // lower rank of domain by one for every element of the maximal tree
-  if (a_desc.dim==1) { ranDim = 1;  
-                       domDim = cellCount(a_desc) - maxTreedcIx.size(); }
-   // lower rank of range by one for every element of the maximal tree
-  if (a_desc.dim==2) { ranDim = cellCount(range_desc) - maxTreedcIx.size(); 
-                       domDim = cellCount(a_desc); }
-  buildMat = new Matrix<Laurent<Integer> >
-        ( ranDim, domDim );
-
-  // build entries
-  std::map< MultiIndex< unsigned long >, coverFacetData >::const_iterator ci;
-
-  for (ci = thisCC.grid().begin(); ci!=thisCC.grid().end(); ci++)
-    {
-     // ci is pointing to the boundary facets of cells in the chain complex, 
-     // the cells being in DUAL_coord. it's possible ci could be emanating 
-     // from or pointing to something from the maximal tree.  
-     //  If this is the case, we can safely ignore it. 
-    if ( (a_desc.dim==1) && ( maxTreedcIx.find( ci->first.entry(0) ) != 
-        maxTreedcIx.end() ) ) continue;
-    if ( (a_desc.dim==2) && ( maxTreedcIx.find( ci->second.cellNo ) != 
-        maxTreedcIx.end() ) ) continue; 
-
-    // now we take the cover facet data pointed to by ci and convert it to 
-    // something in the chain complex for the abelianization of pi1. 
-    Vector<Integer> ccI( pi1->countGenerators() );  
-    // to put into pi1Ab
-    for (unsigned long i=0; i<ci->second.trans.countTerms(); i++)
-      ccI[ci->second.trans.term(i).generator] += 
-        ci->second.trans.term(i).exponent;
-    signed long levelOfCell ( 
-        pi1Ab.snfRep(ccI)[pi1Ab.countInvariantFactors()].safeValue<long>() );
-    // level of cell is the index i, for the covering space trans t^i
-    unsigned long cR, cC;  
-    // so we need to chuck the 1-cell if it is not in the dual 1-skeleton, 
-    //  and if it *is* in maxTreeStd
-
-    if (a_desc.dim==1) { cR=0; cC=ci->first.entry(0) - 
-        num_less_than(maxTreedcIx, ci->first.entry(0)); }
-    if (a_desc.dim==2) { cR=ci->second.cellNo - 
-        num_less_than(maxTreedcIx, ci->second.cellNo);
-                         cC = ci->first.entry(0); }
-    (*buildMat)( cR,  cC ) += Laurent<Integer>( levelOfCell,
-        { Integer(ci->second.sig) } );
-    }
-   // insert
-  auto* Mptr = 
-  &alexanderChainComplexes;
-  Mptr->emplace( a_desc, buildMat );
-  return buildMat; 
-}
-
-namespace {
-/*
- *  Given integers n != 0 and m, this routine computes d and r so that
- *   m = dn + r with 0 <= r < |n|
- */
-void signedLongDivAlg( signed long n, signed long m, 
-                       signed long &d, signed long &r )
-{ d = m/n; r = m-d*n; if (r<0) { r += abs(n); d += ( (n>0) ? -1 : 1 ); } }
-
-// Returns the polynomial q for which t^m - 1 = q (t^n - 1) + (t^r - 1),
-// where m = d n + r as computed by signedLongDivAlg().
-// For d > 0 this is t^(m-n) + t^(m-2n) + ... + t^(m-dn);
-// for d < 0 it is -(t^m + t^(m+n) + ... + t^(m+(|d|-1)n)).
-Laurent<Integer> quotientPolynomial(long n, long m, long d)
-{
- Laurent<Integer> ans;
- long exp = m;
- if (d > 0)
-  for (long j=0; j<d; j++) { exp -= n; ans.set(exp, Integer(1)); }
- else
-  for (long j=0; j<-d; j++) { ans.set(exp, Integer(-1)); exp += n; }
- return ans;
-}
-
-} // end anonymous namespace
-
-std::unique_ptr< Matrix< Laurent<Integer> > > 
-  CellularData::alexanderPresentationMatrix() const
-{
- const Matrix<Laurent<Integer> >* 
-  M( alexanderChainComplex( ChainComplexLocator(1, CellularData::DUAL_coord)));
- const Matrix<Laurent<Integer> >* 
-  N( alexanderChainComplex( ChainComplexLocator(2, CellularData::DUAL_coord)));
- if (! (M && N)) return nullptr;
- Matrix<Laurent<Integer> > workM(*M);  
- Matrix<Laurent<Integer> > 
-    rowOpMat(M->columns(), M->columns());
- Matrix<Laurent<Integer> > workN(*N);  
- Matrix<Laurent<Integer> > 
-    rowOpInvMat(M->columns(), M->columns());
-
- rowOpMat.makeIdentity(); rowOpInvMat.makeIdentity();
- // the single row of M consists of elements of the form t^n-1 for n an 
- // integer.  In particular entries can be zero although there must be 
- // one non-zero entry.  Column reducing this matrix amounts to the GCD 
- // algorithm on the exponents.
- unsigned long pivotCol;
- signed long smallestNZdeg;
- find_small_degree:  // look for smallest non-zero degree elt, 
- // set index of column to pivotCol
- pivotCol=0; smallestNZdeg=0;
-
- for (unsigned long i=0; i<workM.columns();i++)
-  { if ( (extremeDegree(workM(0,i)) != 0) && 
-       ( ( abs(extremeDegree(workM(0,i))) < abs(smallestNZdeg)) || 
-         (smallestNZdeg==0) ) )
-    {     pivotCol = i;  smallestNZdeg = extremeDegree(workM(0,i)); } 
-  }
-
- bool nonZeroFlag(false);
- for (unsigned long i=0; i<M->columns(); i++)
-  if ( (extremeDegree(workM(0,i)) != 0) && (i!=pivotCol) ) 
-  // use pivotCol to reduce i
-  {
-   // so we compute the division alg on the two degrees, 
-   // and use that to subtract a multiple of one from the other
-   signed long d, r; 
-   signedLongDivAlg( extremeDegree(workM(0,pivotCol)), 
-                     extremeDegree(workM(0,i)), d, r);
-   // t^m-1 = Laurent<Integer>(n,m,d)*(t^n-1) + t^r-1  
-   Laurent<Integer> Fac( quotientPolynomial(
-         extremeDegree(workM(0,pivotCol)), extremeDegree(workM(0,i)), d) );
-   workM(0,i) = Laurent<Integer>( r, { Integer(1) } ) -
-         RingTraits<Laurent<Integer>>::one;
-   // now do corresponding row op on workN, ie subtract NSVP(n,m,d) of 
-   // the pivot row from the ith row
-   workN.addRow( i, pivotCol, Fac );
-   // if entry (0,i) nonzero after reduction, set nonZeroFlag
-   if (!workM(0,i).isZero()) nonZeroFlag = true;
-  }
- if (nonZeroFlag) goto find_small_degree;
- // okay, all entries except pivotCol are killed, so pivotCol in workM 
- // must be t^{\pm}-1. 
- std::unique_ptr< Matrix< Laurent<Integer> > > retval( 
-   new Matrix< Laurent<Integer> >
-    (N->rows()-1,N->columns()) );
- for (unsigned long i=0; i<retval->rows(); i++) 
-  for (unsigned long j=0; j<retval->columns(); j++)
-   (*retval)( i, j ) = workN( (i<pivotCol) ? i : i+1, j ); 
-
- return retval;
-}
-
-// compute the Alexander ideal of the Alexander module. 
-LaurentIdeal CellularData::alexanderIdeal(unsigned long k) const
-{
- std::unique_ptr< Matrix< Laurent<Integer> > > 
-    aPM(alexanderPresentationMatrix());
- if (! aPM)
-    throw FailedPrecondition("The Alexander ideal is only available "
-        "when H_1 has rank one");
- LaurentIdeal alexIdeal;
- // The rows of aPM are the generators of the Alexander module and the
- // columns the relations, so the k-th elementary ideal is generated by
- // the minors of size (rows - k).
- if (k >= aPM->rows())
-    alexIdeal.push_back( RingTraits<Laurent<Integer>>::one );
- else if (aPM->rows() - k > aPM->columns())
-    alexIdeal.push_back( RingTraits<Laurent<Integer>>::zero );
- else
-  {
-  unsigned long size = aPM->rows() - k;
-  // Choose the rows and the columns of each minor.  A true entry marks a
-  // chosen index; prev_permutation() runs through every choice.
-  std::vector<bool> useRows( aPM->rows(), false );
-  std::fill( useRows.begin(), useRows.begin() + size, true );
-  do
-   {
-    std::vector<bool> useCols( aPM->columns(), false );
-    std::fill( useCols.begin(), useCols.begin() + size, true );
-    do
-     {
-      Matrix< Laurent<Integer> > sqSubMat( size, size );
-      unsigned long i = 0;
-      for (unsigned long r=0; r<aPM->rows(); r++)
-       {
-        if (! useRows[r]) continue;
-        unsigned long j = 0;
-        for (unsigned long c=0; c<aPM->columns(); c++)
-          if (useCols[c]) sqSubMat(i, j++) = (*aPM)( r, c );
-        i++;
-       }
-      Laurent<Integer> TEMP(sqSubMat.det());
-      if (!TEMP.isZero()) alexIdeal.push_back( TEMP );
-     }
-    while ( std::prev_permutation( useCols.begin(), useCols.end() ) );
-   }
-  while ( std::prev_permutation( useRows.begin(), useRows.end() ) );
-  if (alexIdeal.empty())
-    alexIdeal.push_back( RingTraits<Laurent<Integer>>::zero );
-  }
- // consider reducing the ideal before returning it.
- reduceIdeal(alexIdeal);
-
- // clean up the polynomials a little, if possible. 
- LaurentIdeal::iterator it;
- for (it = alexIdeal.begin(); it!=alexIdeal.end(); it++)
-   { normaliseUnit(*it); }
-
- return alexIdeal;
 }
 
 const TorsionLinkingForm* CellularData::torsionLinkingForm() const {
@@ -1547,71 +1245,47 @@ std::vector< bool > CellularData::stiefel_whitney( unsigned long i ) const
  return retval;
 }
 
-// The Hurewicz map where the i-th column is the DUAL_coord CC listing
-// of the i-th generator of the fundamental group, computed in DUAL_coord. 
-
-MatrixInt CellularData::hurewicz_map_H1() const
+std::vector< bool > CellularData::pi1StiefelWhitney1(
+        const GroupPresLocator& g ) const
 {
- // Rather than closing each generator into a loop through the maximal
- // tree (which may run through the boundary or the ideal boundary), we
- // invert the map the other way.  A dual 1-cell D(F) is a path from the
- // lift of F->embedding(0)'s simplex to the lift of F->embedding(1)'s
- // simplex, translated by the generator pi1Lookup(F) when F is not in the
- // maximal tree (this is the DUAL_coord wordle).  So reading off the
- // generators crossed gives a chain map from DUAL C_1 to the
- // abelianised presentation, which on H_1 is the inverse of the Hurewicz
- // map; dual 2-cells go to the abelianised relators.
- const MarkedAbelianGroup* h1 = markedGroup( 
-    GroupLocator( 1, coVariant, DUAL_coord, 0 ) );
- const GroupPresentation* pi1 = groupPresentation( 
-    GroupPresLocator( whole_manifold, 0 ) );
- if ((!h1) || (!pi1)) return MatrixInt(0,0);
- MarkedAbelianGroup pi1Ab( pi1->markedAbelianisation() );
- MatrixInt phi( pi1Ab.ccRank(), h1->ccRank() );
- for (unsigned long j=0; j<h1->ccRank(); j++)
-  {
-   if (tri3) { const Face<3,2>* F = tri3->triangle( dcIx[1][j] );
-     if (!inMaximalTree(F)) phi( pi1Lookup(F), j ) = 1; }
-   else { const Face<4,3>* F = tri4->tetrahedron( dcIx[1][j] );
-     if (!inMaximalTree(F)) phi( pi1Lookup(F), j ) = 1; }
-  }
- HomMarkedAbelianGroup inv( 
-    HomMarkedAbelianGroup( *h1, pi1Ab, phi ).inverseHom() );
- MatrixInt retval( h1->snfRank(), pi1Ab.ccRank() );
+ if (g.sub_man != whole_manifold ||
+     (g.hcs != STD_coord && g.hcs != DUAL_coord && g.hcs != MIX_coord))
+   throw InvalidArgument("pi1StiefelWhitney1(): the locator must describe "
+     "the fundamental group of the whole manifold in STD_coord, DUAL_coord "
+     "or MIX_coord");
+ const HomMarkedAbelianGroup* hur = hurewiczMap( g );
+ if (!hur)
+   throw InvalidArgument("pi1StiefelWhitney1(): the manifold must be "
+     "connected");
+ // stiefel_whitney(1) is a cocycle on the dual 1-cells, so carry the
+ // Hurewicz image of each generator over to DUAL_coord (through the
+ // isomorphisms with MIX_coord), and evaluate it on a representing cycle.
+ GroupLocator dual( 1, coVariant, DUAL_coord, 0 );
+ GroupLocator mix( 1, coVariant, MIX_coord, 0 );
+ const MarkedAbelianGroup* h1 = markedGroup( dual );
+ HomMarkedAbelianGroup toDual( *hur );
+ if (g.hcs != DUAL_coord) {
+   HomMarkedAbelianGroup mixToDual(
+     homGroup( HomLocator( dual, mix ) )->inverseHom() );
+   if (g.hcs == MIX_coord)
+     toDual = mixToDual * (*hur);
+   else
+     toDual = mixToDual * ( (*homGroup( HomLocator(
+       GroupLocator( 1, coVariant, STD_coord, 0 ), mix ) )) * (*hur) );
+ }
+ std::vector<bool> w1( stiefel_whitney( 1 ) );
+ const MarkedAbelianGroup& pi1Ab = hur->domain();
+ std::vector< bool > retval( pi1Ab.ccRank(), false );
  for (unsigned long i=0; i<pi1Ab.ccRank(); i++)
   {
    Vector<Integer> gen( pi1Ab.ccRank() ); gen[i] = 1;
-   Vector<Integer> img( inv.evalSNF( pi1Ab.snfRep( gen ) ) );
-   for (unsigned long j=0; j<retval.rows(); j++) retval(j, i) = img[j];
-  }
- return retval;
-}
-
-std::vector< bool > CellularData::PI1_stiefel_whitney1() const
-{ 
- // stiefel_whitney(1) is true on the dual 1-cells whose gluing is an even
- // permutation, i.e. those that reverse the orientations of the
- // characteristic maps of the top simplices.  Evaluate it on a cycle
- // representing the Hurewicz image of each generator.
- std::vector<bool> w1( stiefel_whitney( 1 ) );
- const MarkedAbelianGroup* h1 = markedGroup( 
-    GroupLocator( 1, coVariant, DUAL_coord, 0 ) );
- MatrixInt hur( hurewicz_map_H1() );
- std::vector<bool> retval( hur.columns(), false );
- if (!h1) return retval;
- for (unsigned long i=0; i<hur.columns(); i++)
-  {
-   Vector<Integer> snf( hur.rows() );
-   for (unsigned long j=0; j<hur.rows(); j++) snf[j] = hur(j, i);
-   Vector<Integer> cyc( h1->ccRep( snf ) );
+   Vector<Integer> cyc( h1->ccRep( toDual.evalSNF( pi1Ab.snfRep( gen ) ) ) );
    Integer sum;
    for (unsigned long j=0; j<cyc.size(); j++) if (w1[j]) sum += cyc[j];
    retval[i] = ( (sum % 2) != 0 );
   }
  return retval;
 }
-
-
 
 } // namespace regina
 

@@ -42,7 +42,7 @@
 #include "maths/sparsegrid.h"
 #include "maths/matrix.h"
 #include "algebra/markedabeliangroup.h"
-#include "algebra/laurentideal.h"
+#include "maths/laurent.h"
 #include "maths/rational.h" 
 #include "maths/integer.h"
 #include "maths/primes.h"

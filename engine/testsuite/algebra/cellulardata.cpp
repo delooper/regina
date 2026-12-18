@@ -41,7 +41,6 @@
 #include "algebra/cellulardata.h"
 #include "algebra/cellulardata-spin.h"
 #include "algebra/cellulardata.simpaut.h"
-#include "algebra/laurentideal.h"
 #include "algebra/laurentmv.h"
 #include "algebra/groebner.h"
 #include "algebra/intersectionform.h"
@@ -64,7 +63,6 @@ using regina::SimplicialAutGrp;
 using regina::Example;
 using regina::Integer;
 using regina::Laurent;
-using regina::LaurentIdeal;
 using regina::Matrix;
 using regina::MatrixInt;
 using regina::Triangulation;
@@ -431,74 +429,6 @@ TEST(CellularDataTest, lensSpaceLinkingForm) {
         }
 }
 
-TEST(CellularDataTest, alexanderKnots) {
-    for (const auto& k : knots()) {
-        SCOPED_TRACE_CSTRING(k.name);
-        CellularData c(k.tri);
-
-        // The Alexander chain complex should compose to zero.
-        const auto* cm1 = c.alexanderChainComplex(
-            CellularData::ChainComplexLocator(1, CellularData::DUAL_coord));
-        const auto* cm2 = c.alexanderChainComplex(
-            CellularData::ChainComplexLocator(2, CellularData::DUAL_coord));
-        ASSERT_NE(cm1, nullptr);
-        ASSERT_NE(cm2, nullptr);
-        EXPECT_TRUE(((*cm1) * (*cm2)).isZero());
-
-        LaurentIdeal ideal = c.alexanderIdeal();
-        ASSERT_EQ(ideal.size(), 1);
-        const Laurent<Integer>& p = ideal.front();
-        EXPECT_TRUE(isSymmetric(p));
-        EXPECT_EQ(evalAtOne(p), 1);
-        EXPECT_EQ(p, k.alexander);
-    }
-}
-
-TEST(CellularDataTest, alexanderTwoKnot) {
-    // The 2-pentachoron 2-knot, a Cappell-Shaneson knot.
-    CellularData c(fours()[2].tri);
-
-    const auto* cm1 = c.alexanderChainComplex(
-        CellularData::ChainComplexLocator(1, CellularData::DUAL_coord));
-    const auto* cm2 = c.alexanderChainComplex(
-        CellularData::ChainComplexLocator(2, CellularData::DUAL_coord));
-    ASSERT_NE(cm1, nullptr);
-    ASSERT_NE(cm2, nullptr);
-    EXPECT_TRUE(((*cm1) * (*cm2)).isZero());
-
-    LaurentIdeal ideal = c.alexanderIdeal();
-    ASSERT_EQ(ideal.size(), 1);
-    const Laurent<Integer>& p = ideal.front();
-    EXPECT_EQ(evalAtOne(p), 1);
-    // The Alexander polynomial is only defined up to units and up to
-    // t <-> 1/t (the choice of generator for H_1), so accept either
-    // t^3 + t^2 - 1 or its conjugate -t^3 + t + 1.
-    EXPECT_TRUE(p == poly({ -1, 0, 1, 1 }) || p == poly({ 1, 1, 0, -1 }));
-}
-
-TEST(CellularDataTest, alexanderTwoKnotRelabelled) {
-    // The Alexander ideal should not depend on the labelling.
-    Triangulation<4> t = fours()[2].tri;
-    for (int i = 0; i < 4; ++i) {
-        SCOPED_TRACE_NUMERIC(i);
-        Triangulation<4> u(t);
-        u.randomiseLabelling(i % 2 == 0);
-        LaurentIdeal ideal = CellularData(u).alexanderIdeal();
-        ASSERT_EQ(ideal.size(), 1);
-        const Laurent<Integer>& p = ideal.front();
-        EXPECT_TRUE(p == poly({ -1, 0, 1, 1 }) || p == poly({ 1, 1, 0, -1 }));
-    }
-}
-
-TEST(CellularDataTest, alexanderWrongRank) {
-    // S^1 x S^1 x S^1 has H_1 of rank 3.
-    CellularData c(closed3()[15].tri);
-    EXPECT_EQ(c.alexanderChainComplex(
-        CellularData::ChainComplexLocator(1, CellularData::DUAL_coord)),
-        nullptr);
-    EXPECT_THROW({ c.alexanderIdeal(); }, regina::FailedPrecondition);
-}
-
 TEST(CellularDataTest, emptyTriangulation) {
     // The constructor used to crash on empty input.
     using CD = CellularData;
@@ -547,25 +477,29 @@ TEST(CellularDataTest, coverFacetDataAssignment) {
 }
 
 TEST(CellularDataTest, invalidPresentationRequests) {
-    // These requests used to loop forever.
+    using CD = CellularData;
     CellularData c(Example<3>::lens(5, 1));
-    EXPECT_NE(c.groupPresentation(CellularData::GroupPresLocator(
-        CellularData::whole_manifold, 0)), nullptr);
-    EXPECT_EQ(c.groupPresentation(CellularData::GroupPresLocator(
-        CellularData::whole_manifold, 1)), nullptr);
-    EXPECT_EQ(c.groupPresentation(CellularData::GroupPresLocator(
-        CellularData::standard_boundary, 0)), nullptr);
-    EXPECT_EQ(c.homGroupPresentation(CellularData::HomGroupPresLocator(
-        CellularData::whole_manifold, 0)), nullptr);
+    EXPECT_NE(c.groupPresentation(CD::GroupPresLocator(CD::DUAL_coord)),
+        nullptr);
+    // No boundary.
+    EXPECT_EQ(c.groupPresentation(CD::GroupPresLocator(CD::STD_BDRY_coord,
+        CD::standard_boundary, 0)), nullptr);
+    // A relative coordinate system.
+    EXPECT_EQ(c.groupPresentation(CD::GroupPresLocator(
+        CD::STD_REL_BDRY_coord)), nullptr);
+    // No map from the manifold to a boundary component.
+    EXPECT_EQ(c.homGroupPresentation(CD::HomGroupPresLocator(
+        CD::GroupPresLocator(CD::DUAL_coord),
+        CD::GroupPresLocator(CD::STD_BDRY_coord))), nullptr);
 
     // The figure eight knot complement has one ideal boundary component.
     CellularData k(Example<3>::figureEight());
-    EXPECT_NE(k.groupPresentation(CellularData::GroupPresLocator(
-        CellularData::ideal_boundary, 0)), nullptr);
-    EXPECT_NE(k.homGroupPresentation(CellularData::HomGroupPresLocator(
-        CellularData::ideal_boundary, 0)), nullptr);
-    EXPECT_EQ(k.homGroupPresentation(CellularData::HomGroupPresLocator(
-        CellularData::ideal_boundary, 1)), nullptr);
+    CD::GroupPresLocator cusp(CD::STD_BDRY_coord, CD::ideal_boundary, 0);
+    EXPECT_NE(k.groupPresentation(cusp), nullptr);
+    EXPECT_NE(k.homGroupPresentation(CD::HomGroupPresLocator(cusp,
+        CD::GroupPresLocator(CD::STD_coord))), nullptr);
+    EXPECT_EQ(k.groupPresentation(CD::GroupPresLocator(CD::STD_BDRY_coord,
+        CD::ideal_boundary, 1)), nullptr);
 }
 
 TEST(CellularDataTest, unimplementedIntersectionForms) {
@@ -1276,14 +1210,16 @@ namespace {
     }
 
     /**
-     * The cover of tri given by a representation of coverPresentation():
-     * crossing an interior facet F that is not in the maximal tree, from
-     * F->embedding(0) to F->embedding(1), takes sheet p(j) to sheet j,
-     * where p is the permutation of the generator coverGenerator(F).
+     * The cover of tri given by a representation of the DUAL_coord
+     * presentation of pi_1: the dual 1-cell of an interior facet F runs
+     * from F->embedding(0) to F->embedding(1), and its lift on sheet i
+     * joins sheet i.w0 of the first simplex to sheet i.w1 of the second,
+     * where w0 and w1 are the words of its two ends in liftedBoundary().
      */
     template <int n>
     Triangulation<n> coverOf(const Triangulation<n>& tri,
             const CellularData& c, const Rep& rep, size_t deg) {
+        CellularData::GroupPresLocator dual(CellularData::DUAL_coord);
         Triangulation<n> ans;
         for (size_t i = 0; i < tri.size() * deg; ++i)
             ans.newSimplex();
@@ -1293,18 +1229,15 @@ namespace {
             const auto& e0 = F->embedding(0);
             const auto& e1 = F->embedding(1);
             Perm<n + 1> gluing = e0.simplex()->adjacentGluing(e0.face());
-            std::vector<unsigned long> sheet(deg);
-            std::iota(sheet.begin(), sheet.end(), 0);
-            long gen = c.coverGenerator(F->index());
-            if (gen >= 0) {
-                const auto& p = rep[gen];
-                for (size_t j = 0; j < deg; ++j)
-                    sheet[p[j]] = j;
-            }
+            const auto& ends = c.liftedBoundary(dual, 1, c.dcIxLookup(F));
+            EXPECT_EQ(ends.size(), 2);
+            std::vector<unsigned long> tail, head;
+            for (const auto& f : ends)
+                (f.sign < 0 ? tail : head) = actOf(rep, deg, f.word);
             for (size_t i = 0; i < deg; ++i)
-                ans.simplex(e0.simplex()->index() * deg + i)->join(
+                ans.simplex(e0.simplex()->index() * deg + tail[i])->join(
                     e0.face(),
-                    ans.simplex(e1.simplex()->index() * deg + sheet[i]),
+                    ans.simplex(e1.simplex()->index() * deg + head[i]),
                     gluing);
         }
         return ans;
@@ -1316,16 +1249,17 @@ namespace {
         SCOPED_TRACE_CSTRING(name);
         SCOPED_TRACE_NUMERIC(deg);
         CellularData c(tri);
-        auto reps = transitiveReps(c.coverPresentation(), deg, maxReps);
+        CellularData::GroupPresLocator dual(CellularData::DUAL_coord);
+        const auto& pres = *c.groupPresentation(dual);
+        auto reps = transitiveReps(pres, deg, maxReps);
         EXPECT_FALSE(reps.empty());
-        Rep trivial(c.coverPresentation().countGenerators(),
-            std::vector<unsigned long>{ 0 });
-        auto base = c.coverHomology(trivial);
+        Rep trivial(pres.countGenerators(), std::vector<unsigned long>{ 0 });
+        auto base = c.coverHomology(dual, trivial);
         long chi = 0;
         for (int k = 0; k <= n; ++k)
             chi += (k % 2 ? -1 : 1) * long(base[k].rank());
         for (const auto& r : reps) {
-            auto h = c.coverHomology(r);
+            auto h = c.coverHomology(dual, r);
             ASSERT_EQ(h.size(), n + 1);
             Triangulation<n> cover = coverOf(tri, c, r, deg);
             ASSERT_TRUE(cover.isValid());
@@ -1344,10 +1278,11 @@ namespace {
 TEST(CellularDataTest, coverTrivialRepresentation) {
     // The degree one cover is the manifold itself, in DUAL_coord.
     auto verify = [](const CellularData& c, unsigned long n) {
+        CellularData::GroupPresLocator dual(CellularData::DUAL_coord);
         std::vector<std::vector<unsigned long>> trivial(
-            c.coverPresentation().countGenerators(),
+            c.groupPresentation(dual)->countGenerators(),
             std::vector<unsigned long>{ 0 });
-        auto h = c.coverHomology(trivial);
+        auto h = c.coverHomology(dual, trivial);
         if (h.size() != n + 1)
             return false;
         for (unsigned long k = 0; k <= n; ++k) {
@@ -1392,22 +1327,23 @@ TEST(CellularDataTest, coverHomologyMatchesCoverTriangulation) {
 }
 
 TEST(CellularDataTest, coverKnownGroups) {
+    CellularData::GroupPresLocator dual(CellularData::DUAL_coord);
     // The double cyclic cover of the figure eight knot complement has
     // H1 = Z + Z_5, since |Delta(-1)| = 5.
     {
         CellularData c(Example<3>::figureEight());
-        auto reps = transitiveReps(c.coverPresentation(), 2, 1);
+        auto reps = transitiveReps(*c.groupPresentation(dual), 2, 1);
         ASSERT_EQ(reps.size(), 1);
-        EXPECT_EQ(c.coverHomology(reps[0])[1], AbelianGroup(1, { 5 }));
+        EXPECT_EQ(c.coverHomology(dual, reps[0])[1], AbelianGroup(1, { 5 }));
     }
     // The Poincare homology sphere has pi1 = binary icosahedral, which
     // maps onto A5; the degree 5 cover is S^3 / (binary tetrahedral),
     // whose H1 is Z_3.
     {
         CellularData c(Example<3>::poincare());
-        auto reps = transitiveReps(c.coverPresentation(), 5, 1);
+        auto reps = transitiveReps(*c.groupPresentation(dual), 5, 1);
         ASSERT_EQ(reps.size(), 1);
-        auto h = c.coverHomology(reps[0]);
+        auto h = c.coverHomology(dual, reps[0]);
         EXPECT_EQ(h[1], AbelianGroup(0, { 3 }));
         EXPECT_EQ(h[3], AbelianGroup(1));
     }
@@ -1415,48 +1351,13 @@ TEST(CellularDataTest, coverKnownGroups) {
     {
         CellularData c(Example<3>::lens(5, 2));
         std::vector<std::vector<unsigned long>> bad(
-            c.coverPresentation().countGenerators(),
+            c.groupPresentation(dual)->countGenerators(),
             std::vector<unsigned long>{ 1, 0 });
-        EXPECT_THROW(c.coverHomology(bad), InvalidArgument);
+        EXPECT_THROW(c.coverHomology(dual, bad), InvalidArgument);
         bad[0] = { 0, 0 };
-        EXPECT_THROW(c.coverHomology(bad), InvalidArgument);
+        EXPECT_THROW(c.coverHomology(dual, bad), InvalidArgument);
         bad.pop_back();
-        EXPECT_THROW(c.coverHomology(bad), InvalidArgument);
-    }
-}
-
-TEST(CellularDataTest, alexanderElementaryIdeals) {
-    using regina::isSubIdeal;
-    // E_0 is in E_1 is in E_2 ..., ending with the unit ideal.
-    for (const auto& k : knots()) {
-        SCOPED_TRACE_CSTRING(k.name);
-        CellularData c(k.tri);
-        LaurentIdeal one{ poly({ 1 }) };
-        std::vector<LaurentIdeal> e;
-        for (unsigned long i = 0; i < 12; ++i) {
-            e.push_back(c.alexanderIdeal(i));
-            if (isSubIdeal(one, e.back()))
-                break;
-        }
-        ASSERT_LT(e.size(), 12);
-        for (size_t i = 0; i + 1 < e.size(); ++i)
-            EXPECT_TRUE(isSubIdeal(e[i], e[i + 1]));
-    }
-    // The granny knot: the Alexander module is (Z[t^+-1]/(D))^2 with
-    // D = t^2 - t + 1, so E_0 = (D^2), E_1 = (D) and E_2 = (1).
-    {
-        regina::Link granny = regina::ExampleLink::trefoilLeft();
-        granny.composeWith(regina::ExampleLink::trefoilLeft());
-        CellularData c(granny.complement());
-        Laurent<Integer> d = poly({ 1, -1, 1 });
-        LaurentIdeal d1{ d }, d2{ d * d }, one{ poly({ 1 }) };
-        LaurentIdeal e0 = c.alexanderIdeal(0), e1 = c.alexanderIdeal(1),
-            e2 = c.alexanderIdeal(2);
-        EXPECT_TRUE(isSubIdeal(e0, d2));
-        EXPECT_TRUE(isSubIdeal(d2, e0));
-        EXPECT_TRUE(isSubIdeal(e1, d1));
-        EXPECT_TRUE(isSubIdeal(d1, e1));
-        EXPECT_TRUE(isSubIdeal(one, e2));
+        EXPECT_THROW(c.coverHomology(dual, bad), InvalidArgument);
     }
 }
 
@@ -1502,68 +1403,52 @@ TEST(CellularDataTest, boolInfo) {
 
 namespace {
     template <int n>
-    void verifyHurewicz(const char* name, const Triangulation<n>& tri) {
+    void verifyW1(const char* name, const Triangulation<n>& tri) {
         SCOPED_TRACE_CSTRING(name);
-        CellularData c(tri);
-        const auto& pres = c.coverPresentation();
-        const auto* h1 = c.markedGroup(CellularData::GroupLocator(1,
-            CellularData::coVariant, CellularData::DUAL_coord, 0));
-        ASSERT_NE(h1, nullptr);
-        MatrixInt hur = c.hurewicz_map_H1();
-        ASSERT_EQ(hur.rows(), h1->snfRank());
-        ASSERT_EQ(hur.columns(), pres.countGenerators());
-        size_t tors = h1->countInvariantFactors();
-        auto reduce = [&](std::vector<Integer> v) {
-            for (size_t j = 0; j < tors; ++j) {
-                v[j] %= h1->invariantFactor(j);
-                if (v[j] < 0)
-                    v[j] += h1->invariantFactor(j);
-            }
-            return v;
-        };
-        // Relators go to zero.
-        for (const auto& rel : pres.relations()) {
-            std::vector<Integer> v(hur.rows());
-            for (const auto& t : rel.terms())
-                for (size_t j = 0; j < hur.rows(); ++j)
-                    v[j] += hur(j, t.generator) * t.exponent;
-            EXPECT_EQ(reduce(v), std::vector<Integer>(hur.rows()));
-        }
-        // The image is all of H_1: the columns together with the torsion
-        // relations span Z^snfRank.
-        MatrixInt span(hur.rows(), hur.columns() + tors);
-        for (size_t j = 0; j < hur.rows(); ++j)
-            for (size_t i = 0; i < hur.columns(); ++i)
-                span(j, i) = hur(j, i);
-        for (size_t j = 0; j < tors; ++j)
-            span(j, hur.columns() + j) = h1->invariantFactor(j);
-        EXPECT_EQ(AbelianGroup(MatrixInt(0, hur.rows()), span),
-            AbelianGroup());
-
-        // w_1 on pi_1 gives the orientation double cover.
-        std::vector<bool> w1 = c.PI1_stiefel_whitney1();
-        ASSERT_EQ(w1.size(), pres.countGenerators());
-        bool any = std::find(w1.begin(), w1.end(), true) != w1.end();
-        EXPECT_EQ(any, ! tri.isOrientable());
-        if (any) {
+        using CD = CellularData;
+        CD c(tri);
+        // w_1 on pi_1 gives the orientation double cover, in each
+        // coordinate system.  (The Hurewicz maps themselves are checked
+        // by pi1CoordinateIsomorphismsVerified().)
+        std::vector<AbelianGroup> dualCover;
+        for (auto hcs : { CD::DUAL_coord, CD::STD_coord, CD::MIX_coord }) {
+            SCOPED_TRACE_NUMERIC(int(hcs));
+            CD::GroupPresLocator g(hcs);
+            const auto* pres = c.groupPresentation(g);
+            ASSERT_NE(pres, nullptr);
+            std::vector<bool> w1 = c.pi1StiefelWhitney1(g);
+            ASSERT_EQ(w1.size(), pres->countGenerators());
+            bool any = std::find(w1.begin(), w1.end(), true) != w1.end();
+            EXPECT_EQ(any, ! tri.isOrientable());
+            if (! any)
+                continue;
             Rep rep;
             for (bool b : w1)
                 rep.push_back(b ? std::vector<unsigned long>{ 1, 0 } :
                     std::vector<unsigned long>{ 0, 1 });
-            Triangulation<n> cover = coverOf(tri, c, rep, 2);
-            EXPECT_TRUE(cover.isConnected());
-            EXPECT_TRUE(cover.isOrientable());
+            auto h = c.coverHomology(g, rep);
+            if (hcs == CD::DUAL_coord) {
+                dualCover = h;
+                Triangulation<n> cover = coverOf(tri, c, rep, 2);
+                EXPECT_TRUE(cover.isConnected());
+                EXPECT_TRUE(cover.isOrientable());
+                for (int k = 1; k < n; ++k)
+                    EXPECT_EQ(h[k], cover.homology(k));
+            } else
+                EXPECT_EQ(h, dualCover);
         }
+        EXPECT_THROW(c.pi1StiefelWhitney1(CD::GroupPresLocator(
+            CD::STD_BDRY_coord)), InvalidArgument);
     }
 }
 
-TEST(CellularDataTest, hurewiczAndW1) {
+TEST(CellularDataTest, stiefelWhitney1OnPi1) {
     for (const auto& m : closed3())
-        verifyHurewicz<3>(m.name, m.tri);
+        verifyW1<3>(m.name, m.tri);
     for (const auto& m : bounded3())
-        verifyHurewicz<3>(m.name, m.tri);
+        verifyW1<3>(m.name, m.tri);
     for (const auto& m : fours())
-        verifyHurewicz<4>(m.name, m.tri);
+        verifyW1<4>(m.name, m.tri);
 }
 
 namespace {
@@ -2071,17 +1956,17 @@ TEST(CellularDataTest, laurentMV) {
 }
 
 TEST(CellularDataTest, alexanderPolynomialKnots) {
-    // mu = 1: agrees with the known values and with alexanderIdeal(0).
+    // mu = 1: agrees with the known values.
     for (const auto& k : knots()) {
         SCOPED_TRACE_CSTRING(k.name);
         CellularData c(k.tri);
         LaurentMV d = c.alexanderPolynomial();
         EXPECT_EQ(d.countVariables(), 1);
         EXPECT_TRUE(d.equalUpToUnits(fromLaurent(k.alexander)));
-        auto ideal = c.alexanderIdeal(0);
-        if (ideal.size() == 1)
-            EXPECT_TRUE(d.equalUpToUnits(fromLaurent(ideal.front())));
         EXPECT_TRUE(d.inverted().equalUpToUnits(d));
+        Laurent<Integer> p = k.alexander;
+        EXPECT_TRUE(isSymmetric(p));
+        EXPECT_EQ(evalAtOne(p), 1);
     }
     for (const auto& [name, link] : std::vector<std::pair<const char*,
             regina::Link>>{
@@ -2099,6 +1984,30 @@ TEST(CellularDataTest, alexanderPolynomialKnots) {
             expect.addTerm({ long(i) }, a[i]);
         EXPECT_TRUE(d.equalUpToUnits(expect));
     }
+}
+
+TEST(CellularDataTest, alexanderTwoKnot) {
+    // The 2-pentachoron 2-knot, a Cappell-Shaneson knot.  The Alexander
+    // polynomial is t^3 + t^2 - 1 up to units and up to t <-> 1/t (the
+    // choice of generator for H_1), whatever the labelling.
+    LaurentMV expect = fromLaurent(poly({ -1, 0, 1, 1 }));
+    Triangulation<4> t = fours()[2].tri;
+    for (int i = 0; i < 5; ++i) {
+        SCOPED_TRACE_NUMERIC(i);
+        Triangulation<4> u(t);
+        if (i > 0)
+            u.randomiseLabelling(i % 2 == 0);
+        LaurentMV d = CellularData(u).alexanderPolynomial();
+        ASSERT_EQ(d.countVariables(), 1);
+        EXPECT_TRUE(d.equalUpToUnits(expect) ||
+            d.inverted().equalUpToUnits(expect));
+    }
+}
+
+TEST(CellularDataTest, alexanderFiniteH1) {
+    CellularData c(Example<3>::lens(5, 1));
+    EXPECT_THROW({ c.alexanderPolynomial(); }, regina::FailedPrecondition);
+    EXPECT_THROW({ c.alexanderMatrix(); }, regina::FailedPrecondition);
 }
 
 TEST(CellularDataTest, alexanderPolynomialLinks) {
@@ -2211,8 +2120,7 @@ TEST(CellularDataTest, alexanderElementaryIdealsMV) {
     using regina::ExampleLink;
     using regina::LaurentIdealMV;
 
-    // Knots: E_0 = 0, E_1 = (Delta), and E_k agrees with the
-    // single-variable alexanderIdeal(k - 1) up to t <-> t^-1.
+    // Knots: E_0 = 0, E_1 = (Delta).
     regina::Link tf = ExampleLink::trefoil();
     tf.composeWith(ExampleLink::figureEight());
     regina::Link tt = ExampleLink::trefoil();
@@ -2246,14 +2154,6 @@ TEST(CellularDataTest, alexanderElementaryIdealsMV) {
             LaurentIdealMV(1, { delta }));
         EXPECT_EQ(cd.alexanderElementaryIdeal(2), k.e2);
         EXPECT_TRUE(cd.alexanderElementaryIdeal(3).isUnit());
-        for (unsigned long j = 1; j <= 3; ++j) {
-            std::vector<LaurentMV> gens;
-            for (const auto& p : cd.alexanderIdeal(j - 1))
-                gens.push_back(fromLaurent(p));
-            LaurentIdealMV old(1, gens);
-            LaurentIdealMV e = cd.alexanderElementaryIdeal(j);
-            EXPECT_TRUE(old == e || old.inverted() == e) << j;
-        }
         // Retriangulating changes at most t <-> t^-1.
         Triangulation<3> u(t);
         u.subdivide();
@@ -2330,6 +2230,37 @@ TEST(CellularDataTest, alexanderElementaryIdealsMV) {
             EXPECT_EQ(cd.alexanderElementaryIdeal(k, each), e) << k;
             EXPECT_EQ(cd.alexanderElementaryIdeal(k, fallback), e) << k;
         }
+    }
+}
+
+TEST(CellularDataTest, alexanderElementaryIdealChain) {
+    using regina::LaurentIdealMV;
+    // E_0 is in E_1 is in E_2 ..., ending with the unit ideal.
+    for (const auto& k : knots()) {
+        SCOPED_TRACE_CSTRING(k.name);
+        CellularData c(k.tri);
+        std::vector<LaurentIdealMV> e;
+        for (unsigned long i = 0; i < 12; ++i) {
+            e.push_back(c.alexanderElementaryIdeal(i));
+            if (e.back().isUnit())
+                break;
+        }
+        ASSERT_LT(e.size(), 12);
+        for (size_t i = 0; i + 1 < e.size(); ++i)
+            EXPECT_TRUE(e[i + 1].contains(e[i]));
+    }
+    // The granny knot: the Alexander module H_1(X~) is (Z[t^+-1]/(D))^2
+    // with D = t^2 - t + 1, so E_1 = (D^2), E_2 = (D) and E_3 = (1).
+    {
+        regina::Link granny = regina::ExampleLink::trefoilLeft();
+        granny.composeWith(regina::ExampleLink::trefoilLeft());
+        Triangulation<3> t = granny.complement();
+        t.simplify();
+        CellularData c(t);
+        LaurentMV d = fromLaurent(poly({ 1, -1, 1 }));
+        EXPECT_EQ(c.alexanderElementaryIdeal(1), LaurentIdealMV(1, { d * d }));
+        EXPECT_EQ(c.alexanderElementaryIdeal(2), LaurentIdealMV(1, { d }));
+        EXPECT_TRUE(c.alexanderElementaryIdeal(3).isUnit());
     }
 }
 

@@ -174,55 +174,6 @@ unsigned long CellularData::rIxLookup(const Simplex<4>* pen) const
 { return lower_bound( rIx[4].begin(), rIx[4].end(), 
   pen->index() ) - rIx[4].begin(); }
 
-// counts number of elements in thelist less than obj, 
-//  defined in CellularData.init.pi1.cpp
-unsigned long num_less_than(const std::set<unsigned long> &thelist, 
-                            const unsigned long &obj); // forward ref
-
-unsigned long CellularData::pi1Lookup(const Face<4,2>* fac) const 
-// standard boundary
-{ unsigned long I = bcIxLookup( fac );
-  return I - num_less_than( maxTreeStB, I ); }
-unsigned long CellularData::pi1Lookup(const Face<4,3>* tet, 
-                                       unsigned long num) const 
-{ unsigned long I = icIxLookup( tet, num );
-  return (numNonIdealBdryCells[2] - maxTreeStB.size()) + 
-          I - num_less_than( maxTreeIdB, I ); } 
-unsigned long CellularData::pi1Lookup(const Face<4,3>* tet) const 
-// standard 1-cells in interior
-{ unsigned long I = nicIxLookup( tet );
-  return (numNonIdealBdryCells[2] - maxTreeStB.size()) + 
-    (numIdealCells[2] - maxTreeIdB.size()) +  
-    (I - num_less_than( maxTreeStd, I )); }
-unsigned long CellularData::pi1Lookup(const Simplex<4>* pen, 
-    unsigned long num) const // ideal boundary connectors
-{ unsigned long I = icIxLookup( pen, num );
-  return (numNonIdealBdryCells[2] - maxTreeStB.size()) + 
-         (numIdealCells[2] - maxTreeIdB.size())  + 
-         (numNonIdealCells[3] - maxTreeStd.size()) + 
-         (I - num_less_than(maxTreeSttIdB, I )); }
-
-unsigned long CellularData::pi1Lookup(const Face<3,1>* edg) const
-{ unsigned long I = bcIxLookup( edg );
-  return I - num_less_than( maxTreeStB, I ); }
-unsigned long CellularData::pi1Lookup(const Face<3,2>* fac, 
- unsigned long num) const
-{ unsigned long I = icIxLookup( fac, num );
-  return (numNonIdealBdryCells[1] - maxTreeStB.size()) + I - 
-    num_less_than( maxTreeIdB, I ); } 
-unsigned long CellularData::pi1Lookup(const Face<3,2>* fac) const
-{ unsigned long I = nicIxLookup( fac );
-  return (numNonIdealBdryCells[1] - maxTreeStB.size()) + 
-         (numIdealCells[1] - maxTreeIdB.size())  + 
-         (I - num_less_than( maxTreeStd, I )); }
-unsigned long CellularData::pi1Lookup(const Simplex<3>* tet, 
-    unsigned long num) const
-{ unsigned long I = icIxLookup( tet, num );
-  return (numNonIdealBdryCells[1] - maxTreeStB.size()) + 
-         (numIdealCells[1] - maxTreeIdB.size())  + 
-         (numNonIdealCells[2] - maxTreeStd.size()) + 
-         (I - num_less_than(maxTreeSttIdB, I )); }
-
 unsigned long CellularData::nicIndex( const unsigned long dim, 
                            const unsigned long idx ) const // nicIx
 { return nicIx[dim][idx]; }

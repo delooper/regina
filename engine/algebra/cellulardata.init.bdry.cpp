@@ -213,7 +213,6 @@ std::map<long, long> decompose(const std::map<unsigned long, long>& v,
 template <int n>
 void CellularData::fillNewCoordinateSystems(const Triangulation<n>& tri) {
     MixCubes<n> mc(nicIx);
-    GroupExpression wordle; // empty; see the wordle TODOs elsewhere
 
     auto faceIsBoundary = [&](int d, unsigned long idx) {
         bool ans = false;
@@ -476,7 +475,7 @@ void CellularData::fillNewCoordinateSystems(const Triangulation<n>& tri) {
             unsigned long slot = 0;
             for (auto [cell, kappa] : coeff)
                 cc->setEntry(MultiIndex<unsigned long>(bpos, slot++),
-                    coverFacetData(cell, kappa, wordle));
+                    coverFacetData(cell, kappa));
         }
         genCC.emplace(ChainComplexLocator(k, DUAL_BDRY_coord),
             std::move(cc));
@@ -501,7 +500,7 @@ void CellularData::fillNewCoordinateSystems(const Triangulation<n>& tri) {
             unsigned long slot = 0;
             for (auto [cell, kap] : kappa[d][pos])
                 cc->setEntry(MultiIndex<unsigned long>(pos, slot++),
-                    coverFacetData(cell, kap, wordle));
+                    coverFacetData(cell, kap));
             if (! outer.empty()) {
                 long bpos = posIn(bcIx[d], nicIx[d][pos]);
                 if (bpos < 0)

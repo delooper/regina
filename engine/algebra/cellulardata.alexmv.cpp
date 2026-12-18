@@ -31,9 +31,10 @@
 /*
  * Multivariable Alexander polynomials.
  *
- * The DUAL_coord chain complex carries, for each incidence between a dual
+ * The lifts of the DUAL_coord cells to the universal cover (see
+ * CellularData::liftedBoundary()) give, for each incidence between a dual
  * 2-cell and a dual 1-cell, the element of pi_1 by which the lift of the
- * 1-cell is translated (the "wordle").  Abelianising and projecting to
+ * 1-cell is translated.  Abelianising and projecting to
  * H_1 / torsion = Z^mu gives a monomial t^v.  After collapsing the maximal
  * tree in the dual 1-skeleton, the boundary map C_2 -> C_1 of the
  * universal free abelian cover is a matrix A over
@@ -304,11 +305,18 @@ const CellularData::AlexanderMatrixData& CellularData::alexanderMatrixData()
     if (alexanderMatrixCache)
         return *alexanderMatrixCache;
 
+    // We use the DUAL_coord presentation of the fundamental group, whose
+    // maximal tree spans the dual 1-skeleton, and the lifts of the dual
+    // cells to the universal cover.
+    GroupPresLocator loc(DUAL_coord);
+    const Pi1Data* P = pi1Data(loc);
+    const Lifts* L = lifts(loc);
+    if (! P || ! L)
+        throw FailedPrecondition("alexanderMatrix(): the manifold must be "
+            "connected");
     // This abelianisation is nearly all the cost of the Alexander
     // routines, which is why the result is cached.
-    const GroupPresentation* pi1 = groupPresentation(
-        GroupPresLocator(whole_manifold, 0));
-    MarkedAbelianGroup pi1Ab(pi1->markedAbelianisation());
+    MarkedAbelianGroup pi1Ab(P->pres.markedAbelianisation());
     auto cache = std::make_unique<AlexanderMatrixData>();
     cache->mu = pi1Ab.rank();
     if (cache->mu == 0) {
@@ -318,53 +326,28 @@ const CellularData::AlexanderMatrixData& CellularData::alexanderMatrixData()
     size_t mu = cache->mu;
     size_t ifc = pi1Ab.countInvariantFactors();
 
-    // The dual 1-cells in the maximal tree, in DUAL_coord indexing.
-    std::vector<unsigned long> tree;
-    for (unsigned long i : maxTreeStd) {
-        if (tri3) {
-            const Face<3, 2>* f = tri3->triangle(nicIx[2][i]);
-            if (! f->isBoundary())
-                tree.push_back(dcIxLookup(f));
-        } else {
-            const Face<4, 3>* f = tri4->tetrahedron(nicIx[3][i]);
-            if (! f->isBoundary())
-                tree.push_back(dcIxLookup(f));
-        }
-    }
-    std::sort(tree.begin(), tree.end());
-    // We need the tree to span the dual 1-skeleton, so that one dual
-    // 0-cell remains.  (The maximal tree is built with priority to the
-    // boundary, but in every case we have seen its interior part still
-    // spans; if not, refuse rather than give a wrong answer.)
-    if (tree.size() + 1 != numDualCells[0])
-        throw ImpossibleScenario("alexanderMatrix(): the maximal tree does "
-            "not span the interior dual 1-skeleton");
-    auto inTree = [&](unsigned long c) {
-        return std::binary_search(tree.begin(), tree.end(), c);
-    };
-    auto rowOf = [&](unsigned long c) {
-        return c - (std::lower_bound(tree.begin(), tree.end(), c) -
-            tree.begin());
-    };
-
-    size_t gens = numDualCells[1] - tree.size();
+    // Rows: the dual 1-cells not in the maximal tree, that is, the
+    // generators of P.  Columns: the dual 2-cells.  Entry: the boundary
+    // of the lifted 2-cell, with each translate abelianised and projected
+    // to the free part of H_1.
+    size_t gens = P->pres.countGenerators();
     size_t rels = numDualCells[2];
     std::vector<std::vector<LaurentMV>> ans(gens,
         std::vector<LaurentMV>(rels, LaurentMV(mu)));
-
-    const ccMapType& cc = *genCC.at(ChainComplexLocator(2, DUAL_coord));
-    for (const auto& [idx, data] : cc.grid()) {
-        if (inTree(data.cellNo))
-            continue;
-        Vector<Integer> ab(pi1->countGenerators());
-        for (const auto& t : data.trans.terms())
-            ab[t.generator] += t.exponent;
-        Vector<Integer> snf = pi1Ab.snfRep(ab);
-        LaurentMV::Exponent e(mu);
-        for (size_t i = 0; i < mu; ++i)
-            e[i] = snf[ifc + i].safeValue<long>();
-        ans[rowOf(data.cellNo)][idx.entry(0)].addTerm(e, Integer(data.sig));
-    }
+    for (size_t c = 0; c < rels; ++c)
+        for (const auto& f : L->bd[2][c]) {
+            long row = P->gen[f.cell];
+            if (row < 0)
+                continue;
+            Vector<Integer> ab(gens);
+            for (const auto& t : f.word.terms())
+                ab[t.generator] += t.exponent;
+            Vector<Integer> snf = pi1Ab.snfRep(ab);
+            LaurentMV::Exponent e(mu);
+            for (size_t i = 0; i < mu; ++i)
+                e[i] = snf[ifc + i].safeValue<long>();
+            ans[row][c].addTerm(e, Integer(f.sign));
+        }
     cache->matrix = std::move(ans);
     alexanderMatrixCache = std::move(cache);
     return *alexanderMatrixCache;

@@ -32,6 +32,40 @@
 
 namespace regina {
 
+namespace {
+    /**
+     * Counts sign changes in the coefficients of p(t) minus the number of
+     * sign changes in the coefficients of p(-t).  If every root of p is
+     * real (as for the characteristic polynomial of a symmetric matrix),
+     * then by Descartes' rule of signs this is the number of positive
+     * roots minus the number of negative roots, counted with multiplicity.
+     */
+    long descartesDifference(const Laurent<Integer>& p) {
+        if (p.isZero())
+            return 0;
+        long ans = 0;
+        bool first = true;
+        bool prevPos = false, prevNeg = false;
+        for (long e = p.minExp(); e <= p.maxExp(); ++e) {
+            if (p[e] == 0)
+                continue;
+            bool pos = (p[e] > 0);
+            // The sign of the corresponding coefficient of p(-t):
+            bool neg = ((e % 2 == 0) ? pos : ! pos);
+            if (! first) {
+                if (pos != prevPos)
+                    ++ans;
+                if (neg != prevNeg)
+                    --ans;
+            }
+            first = false;
+            prevPos = pos;
+            prevNeg = neg;
+        }
+        return ans;
+    }
+}
+
 const TorsionLinkingForm& BilinearForm::torsionLinkingForm() const {
     if (! kk_) {
         // The codomain is cyclic, Z_D (or trivial if the torsion subgroup

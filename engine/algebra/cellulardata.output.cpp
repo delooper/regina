@@ -82,14 +82,12 @@ bool written=false;
 	 fmit->second->writeTextShort(out);
 	 written = true;
 	}
- std::map< GroupPresLocator, std::unique_ptr< GroupPresentation > >::const_iterator git;
- for (git = groupPresentations.begin(); git != groupPresentations.end(); git++)
+ for (const auto& [loc, data] : pi1Presentations)
  	{
 	 if (written) out<<" ";
-	 git->first.writeTextShort(out);
+	 loc.writeTextShort(out);
 	 out<<" is ";
-         out<<git->second->str();
-//	 git->second->writeTextShort(out);
+         out<<data->pres.str();
 	 written = true;
 	}
  std::map< HomGroupPresLocator, std::unique_ptr< HomGroupPresentation > >::const_iterator hit;
@@ -166,13 +164,12 @@ else
    fmit->second->writeTextShort(out);
    out<<", ";
   }
- std::map< GroupPresLocator, std::unique_ptr< GroupPresentation > >::const_iterator git;
- for (git = groupPresentations.begin(); git != groupPresentations.end(); git++)
+ for (const auto& [loc, data] : pi1Presentations)
   {
    out<<" ";
-   git->first.writeTextShort(out);
+   loc.writeTextShort(out);
    out<<" is ";
-   git->second->writeTextLong(out);
+   data->pres.writeTextLong(out);
   }
  std::map< HomGroupPresLocator, std::unique_ptr< HomGroupPresentation > >::const_iterator hit;
  for (hit = homGroupPresentations.begin(); 

@@ -36,13 +36,11 @@
 #include <list>
 #include <cmath>
 /**
- *  General comment: in the code you'll see lots of "TODO: compute wordle!" 
- *   comments. The wordle is the key information needed when one lifts the 
- *   triangulation or CW structure to the universal cover.  It keeps track of 
- *   lifts.  For DUAL_coord, the wordles in every dimension are filled in
- *   afterwards by fillDualWordles() (cellulardata.init.cover.cpp), which
- *   replaces the DUAL_coord entries of genCC built here; the remaining
- *   TODOs below are for the STD_coord and MIX_coord complexes.
+ *  The routines here build the chain complexes of the manifold itself.
+ *  The lifts of cells to the universal cover (in STD_coord, DUAL_coord
+ *  and MIX_coord) are built separately, on demand, by
+ *  CellularData::liftedBoundary(); see cellulardata.pi1.cpp and
+ *  cellulardata.init.cover.cpp.
  */
 namespace regina {
  
@@ -53,7 +51,6 @@ void CellularData::fillStandardHomologyCC()
  if (tri4)
   {
     ccMapType* CC(nullptr); // pointer to an NSparseGrid< coverFacetData > 
-    GroupExpression wordle; // temp
 
     // various useful pointers, index holders.
     const Face<4,1>* edg(nullptr);  const Face<4,2>* fac(nullptr); 
@@ -71,15 +68,13 @@ void CellularData::fillStandardHomologyCC()
 	 { // endpt i is ideal, find index
        I = icIxLookup( edg, i ) + numNonIdealCells[D-1]; 
        CC->setEntry( MultiIndex< unsigned long >( j, i ),  
-                     coverFacetData( I, 1, wordle ) );
-       // TODO compute wordle!
+                     coverFacetData( I, 1) );
 	 } 
 	else // endpt i is not ideal
 	 {
        I = nicIxLookup(edg->vertex(i));
        CC->setEntry( MultiIndex< unsigned long >( j, i ),  
-                     coverFacetData( I, (i==0? -1:1), wordle ) );
-       // TODO compute wordle!
+                     coverFacetData( I, (i==0? -1:1)) );
 	 }
 	}
     for (unsigned long j=0; j<numIdealCells[D]; j++) 
@@ -92,8 +87,7 @@ void CellularData::fillStandardHomologyCC()
 	  I = icIxLookup( fac->edge( (icIx[D][j] + i) % (D+2) ), 
                       P.pre(icIx[D][j] % (D+2)) );
       CC->setEntry( MultiIndex< unsigned long >( numNonIdealCells[D] + j, i ),  
-              coverFacetData( numNonIdealCells[D-1] + I, -P.sign(), wordle ) );
-          // TODO: compute wordle!
+              coverFacetData( numNonIdealCells[D-1] + I, -P.sign()) );
 	 }
 	}
     // submit CC
@@ -111,14 +105,12 @@ void CellularData::fillStandardHomologyCC()
 	   { // ideal ends of faces	
         I = icIxLookup( fac, i ) + numNonIdealCells[D-1];
         CC->setEntry( MultiIndex< unsigned long >(j, i+D+1), 
-            coverFacetData( I,  1, wordle ) );
-        // TODO: compute wordle!
+            coverFacetData( I,  1) );
 	   } // standard face boundaries
 	  Perm<5> P( fac->edgeMapping(i) );
       I = nicIxLookup( fac->edge(i) );
       CC->setEntry( MultiIndex< unsigned long >(j, i),  
-                    coverFacetData( I, P.sign(), wordle ) );
-      // TODO: compute wordle!
+                    coverFacetData( I, P.sign()) );
 	 }
 	}
    for (unsigned long j=0; j<numIdealCells[D]; j++) 
@@ -131,8 +123,7 @@ void CellularData::fillStandardHomologyCC()
 	   I = icIxLookup( tet->triangle( (icIx[D][j] + i) % (D+2) ), 
             P.pre(icIx[D][j] % (D+2)) );
        CC->setEntry( MultiIndex< unsigned long >( numNonIdealCells[D] + j, i ),  
-               coverFacetData( numNonIdealCells[D-1] + I, -P.sign(), wordle ) );
-       // TODO: compute wordle!
+               coverFacetData( numNonIdealCells[D-1] + I, -P.sign()) );
 	 }
 	}
     // submit CC
@@ -150,14 +141,12 @@ void CellularData::fillStandardHomologyCC()
 	   { // ideal ends of faces	
         I = icIxLookup( tet, i );
         CC->setEntry( MultiIndex< unsigned long >( j, i + D + 1 ),  
-                      coverFacetData( numNonIdealCells[D-1] + I, 1, wordle ) );
-        // TODO: compute wordle!
+                      coverFacetData( numNonIdealCells[D-1] + I, 1) );
 	   } // standard face boundaries
 	  Perm<5> P( tet->triangleMapping(i) );
       I = nicIxLookup( tet->triangle(i) );
       CC->setEntry( MultiIndex< unsigned long >( j, i ),  
-                    coverFacetData( I, P.sign(), wordle ) );
-      // TODO: compute wordle!
+                    coverFacetData( I, P.sign()) );
 	 }
 	}
     for (unsigned long j=0; j<numIdealCells[D]; j++) 
@@ -170,8 +159,7 @@ void CellularData::fillStandardHomologyCC()
         I = icIxLookup( pen->tetrahedron( (icIx[D][j] + i) % (D+2) ), 
             P.pre(icIx[D][j] % (D+2)) );
         CC->setEntry( MultiIndex< unsigned long >(numNonIdealCells[D] + j, i ),  
-               coverFacetData( numNonIdealCells[D-1] + I, -P.sign(), wordle ) );
-        // TODO: compute wordle!
+               coverFacetData( numNonIdealCells[D-1] + I, -P.sign()) );
 	 }
 	}
     // submit CC
@@ -189,15 +177,13 @@ void CellularData::fillStandardHomologyCC()
         I = lower_bound( icIx[D-1].begin(), icIx[D-1].end(), (D+1)*j+i ) - 
             icIx[D-1].begin();
         CC->setEntry( MultiIndex< unsigned long >( j, i + D + 1 ),  
-                      coverFacetData( numNonIdealCells[D-1] + I, 1, wordle ) );
-        // TODO: compute wordle!
+                      coverFacetData( numNonIdealCells[D-1] + I, 1) );
 	   } // standard face boundaries
 	  Perm<5> P( pen->tetrahedronMapping(i) );
       I = lower_bound( nicIx[D-1].begin(), nicIx[D-1].end(), 
        pen->tetrahedron(i)->index() ) - nicIx[D-1].begin();
       CC->setEntry( MultiIndex< unsigned long >( j, i ),  
-      coverFacetData( I, P.sign(), wordle ) );
-      // TODO: compute wordle!
+      coverFacetData( I, P.sign()) );
 	 }
 	}
     // submit CC
@@ -206,7 +192,6 @@ void CellularData::fillStandardHomologyCC()
  else
   {
     ccMapType* CC(nullptr); // pointer to an NSparseGrid< coverFacetData > 
-    GroupExpression wordle; // temp
 
     // various useful pointers, index holders.
     const Face<3,1>* edg(nullptr);  const Face<3,2>* fac(nullptr); 
@@ -224,15 +209,13 @@ void CellularData::fillStandardHomologyCC()
 	 {   // endpt i is ideal, find index
       I = icIxLookup( edg, i );
       CC->setEntry( MultiIndex< unsigned long >( j, i ),  
-                    coverFacetData( numNonIdealCells[D-1] + I, 1, wordle ) );
-      // TODO compute wordle!
+                    coverFacetData( numNonIdealCells[D-1] + I, 1) );
 	 } 
 	else // endpt i is not ideal
 	 {
       I = nicIxLookup(  edg->vertex(i) );
       CC->setEntry( MultiIndex< unsigned long >( j, i ),  
-                    coverFacetData( I, (i==0 ? -1:1), wordle ) );
-      // TODO compute wordle!
+                    coverFacetData( I, (i==0 ? -1:1)) );
 	 }
 	}
     for (unsigned long j=0; j<numIdealCells[D]; j++) 
@@ -245,8 +228,7 @@ void CellularData::fillStandardHomologyCC()
         I = icIxLookup( fac->edge( (icIx[D][j] + i) % (D+2) ), 
             P.pre(icIx[D][j] % (D+2)) );
         CC->setEntry(MultiIndex< unsigned long >( numNonIdealCells[D] + j, i ),  
-               coverFacetData( numNonIdealCells[D-1] + I, -P.sign(), wordle ) );
-        // TODO compute wordle!
+               coverFacetData( numNonIdealCells[D-1] + I, -P.sign()) );
 	   }
 	 }
     // submit CC
@@ -264,14 +246,12 @@ void CellularData::fillStandardHomologyCC()
 	   { // ideal ends of faces	
         I = icIxLookup( fac, i );
         CC->setEntry( MultiIndex< unsigned long >( j, i + D + 1 ),  
-                      coverFacetData( numNonIdealCells[D-1] + I, 1, wordle ) );
-        // TODO compute wordle!
+                      coverFacetData( numNonIdealCells[D-1] + I, 1) );
 	   } // standard face boundaries
       Perm<4> P( fac->edgeMapping(i) );
       I = nicIxLookup( fac->edge(i) );
       CC->setEntry( MultiIndex< unsigned long >( j, i ),  
-                    coverFacetData( I, P.sign(), wordle ) );
-      // TODO compute wordle!
+                    coverFacetData( I, P.sign()) );
 	 }
 	}
    for (unsigned long j=0; j<numIdealCells[D]; j++) 
@@ -284,8 +264,7 @@ void CellularData::fillStandardHomologyCC()
 	  I = icIxLookup( tet->triangle( (icIx[D][j] + i) % (D+2) ), 
           P.pre(icIx[D][j] % (D+2)) );
       CC->setEntry( MultiIndex< unsigned long >( numNonIdealCells[D] + j, i ),  
-               coverFacetData( numNonIdealCells[D-1] + I, -P.sign(), wordle ) );
-      // TODO compute wordle!
+               coverFacetData( numNonIdealCells[D-1] + I, -P.sign()) );
 	 }
 	}
     // submit CC
@@ -303,14 +282,12 @@ void CellularData::fillStandardHomologyCC()
 	   { // ideal ends of faces	
         I = icIxLookup( tet, i );
         CC->setEntry( MultiIndex< unsigned long >( j, i + D + 1 ),  
-                     coverFacetData( numNonIdealCells[D-1] + I, 1, wordle ) );
-        // TODO compute wordle!
+                     coverFacetData( numNonIdealCells[D-1] + I, 1) );
 	   } // standard face boundaries
 	  Perm<4> P( tet->triangleMapping(i) );
       I = nicIxLookup( tet->triangle(i) );
       CC->setEntry( MultiIndex< unsigned long >( j, i ),  
-                   coverFacetData( I, P.sign(), wordle ) );
-      // TODO compute wordle!
+                   coverFacetData( I, P.sign()) );
 	 }
 	}
     // submit CC
@@ -348,9 +325,6 @@ void CellularData::fillDualHomologyCC()
 // std::vector< std::unique_ptr< MatrixInt > > &dCC)
 {
  ccMapType* CC(nullptr); // pointer to an NSparseGrid< coverFacetData > 
- GroupExpression wordle; // temp
- unsigned long delta( numNonIdealBdryCells[2] - maxTreeStB.size() + 
-                      numIdealCells[2] - maxTreeIdB.size() );
  if (tri4 != nullptr)
  {
   // various useful pointers, index holders.
@@ -367,11 +341,8 @@ void CellularData::fillDualHomologyCC()
      {
       pen = tet->embedding(i).pentachoron();
       CC->setEntry( MultiIndex< unsigned long >( j, i ), 
-        coverFacetData( dcIxLookup(pen), (i==0) ? -1 : 1, wordle ) );
-      if  (!inMaximalTree(tet))  
-        wordle.addTermFirst( GroupExpressionTerm( pi1Lookup(tet), 1 ) );
+        coverFacetData( dcIxLookup(pen), (i==0) ? -1 : 1) );
      }
-    wordle.clear();
    }
   // submit CC
   genCC.emplace(
@@ -389,14 +360,9 @@ void CellularData::fillDualHomologyCC()
       tet = pen->tetrahedron( facinc[4] );
       signed long sig( ((tet->embedding(1).pentachoron() == pen) &&
         (tet->embedding(1).tetrahedron() == facinc[4] )) ? 1 : -1 );
-      if ( (!inMaximalTree(tet)) && (sig==-1) ) 
-       wordle.addTermFirst( GroupExpressionTerm( pi1Lookup(tet), -1 ) );
       CC->setEntry( MultiIndex< unsigned long >( j, i ), 
-       coverFacetData( dcIxLookup(tet), sig, wordle ) );
-      if ( (!inMaximalTree(tet)) && (sig==1) ) 
-       wordle.addTermFirst( GroupExpressionTerm( pi1Lookup(tet), 1 ) );
+       coverFacetData( dcIxLookup(tet), sig) );
      }
-    wordle.clear();
    }
   // submit CC
   genCC.emplace(ChainComplexLocator(D, DUAL_coord), CC );
@@ -418,7 +384,7 @@ void CellularData::fillDualHomologyCC()
        delta = delta * Perm<5>( 0, delta[0] ); 
        // kill permutation of {0,1} part of delta
        CC->setEntry( MultiIndex< unsigned long >( dcIxLookup( edg ), 3*i+j ),  
-                     coverFacetData( i, delta.sign(), wordle ) );
+                     coverFacetData( i, delta.sign()) );
    } } }
   // submit CC
   genCC.emplace(ChainComplexLocator(D, DUAL_coord), CC );
@@ -436,7 +402,7 @@ void CellularData::fillDualHomologyCC()
        Perm<5> vrtinc( pen->vertexMapping( edginc[j] ) );
        Perm<5> delta( vrtinc.inverse()*edginc*Perm<5>(1, j) );
        CC->setEntry( MultiIndex< unsigned long >( dcIxLookup(vrt), 4*i+j ),  
-                    coverFacetData( i, delta.sign(), wordle ) );
+                    coverFacetData( i, delta.sign()) );
    } } }
    // submit CC
    genCC.emplace(ChainComplexLocator(D, DUAL_coord), CC );
@@ -456,11 +422,8 @@ void CellularData::fillDualHomologyCC()
      {
       tet = fac->embedding(i).tetrahedron();
       CC->setEntry( MultiIndex< unsigned long >( j, i ), 
-        coverFacetData( dcIxLookup(tet), (i==0) ? -1 : 1, wordle ) );
-      if  (!inMaximalTree(fac))  
-       wordle.addTermFirst( GroupExpressionTerm( pi1Lookup(fac), 1 ) );
+        coverFacetData( dcIxLookup(tet), (i==0) ? -1 : 1) );
      }
-    wordle.clear();
    }
   // submit CC
   genCC.emplace(ChainComplexLocator(D, DUAL_coord), CC );
@@ -477,14 +440,9 @@ void CellularData::fillDualHomologyCC()
       fac = tet->triangle( edginc[3] );
       signed long sig( ((fac->embedding(1).tetrahedron() == tet) &&
                    (fac->embedding(1).face() == edginc[3] )) ? 1 : -1 );
-      if ( (!inMaximalTree(fac)) && (sig==-1) ) 
-       wordle.addTermFirst( GroupExpressionTerm( pi1Lookup(fac), -1 ) );
       CC->setEntry( MultiIndex< unsigned long >( j, i ), 
-       coverFacetData( dcIxLookup(fac), sig, wordle ) );
-      if ( (!inMaximalTree(fac)) && (sig==1) ) 
-       wordle.addTermFirst( GroupExpressionTerm( pi1Lookup(fac), 1 ) );
+       coverFacetData( dcIxLookup(fac), sig) );
      }
-    wordle.clear();
    }
   // submit CC
   genCC.emplace(ChainComplexLocator(D, DUAL_coord), CC );
@@ -503,7 +461,7 @@ void CellularData::fillDualHomologyCC()
       Perm<4> vrtinc( tet->vertexMapping( edginc[j] ) );
       Perm<4> delta( vrtinc.inverse()*edginc*Perm<4>(1, j) );
       CC->setEntry( MultiIndex< unsigned long >( dcIxLookup( vrt ), 2*i+j ),  
-                    coverFacetData( i, delta.sign(), wordle ) );
+                    coverFacetData( i, delta.sign()) );
   } } }
  // submit CC
  genCC.emplace(ChainComplexLocator(D, DUAL_coord), CC );
@@ -538,7 +496,6 @@ void CellularData::fillDualHomologyCC()
 void CellularData::fillMixedHomologyCC()
 {    
  ccMapType* CC(nullptr); // pointer to an NSparseGrid< coverFacetData > 
- GroupExpression wordle; // temp
 
  if (tri4!=nullptr)
   {
@@ -566,44 +523,37 @@ void CellularData::fillMixedHomologyCC()
 	 if (vrt->isIdeal())
 	  { 
        I = icIxLookup( edg, j%2 );
-       // TODO fill wordle
        CC->setEntry( MultiIndex< unsigned long >( j, 0 ),  
-                     coverFacetData( ri5 + I, 1, wordle ) );
+                     coverFacetData( ri5 + I, 1) );
       }
      else
       { 
        I = nicIxLookup( vrt );
-       // TODO fill wordle
        CC->setEntry( MultiIndex< unsigned long >( j, 0 ),  
-                     coverFacetData( I, ( (j%2)==0 ? -1 : 1 ), wordle ) ); 
+                     coverFacetData( I, ( (j%2)==0 ? -1 : 1 )) ); 
       }  
-     // TODO fill wordle
      CC->setEntry( MultiIndex< unsigned long >( j, 1 ),  
-                coverFacetData( ri1 + (j/2), ( (j%2)==0 ? 1 : -1 ), wordle ) ); 
+                coverFacetData( ri1 + (j/2), ( (j%2)==0 ? 1 : -1 )) ); 
 	}
 
    for (unsigned long j=0; j<3*numNonIdealCells[2]; j++)
 	{ // j % 3  (*mCC[D])( *, ci1+j )
 	 fac = tri4->triangle(nicIx[2][j/3]); edg = fac->edge( j%3 );
 	 I = nicIxLookup( edg );
-     // TODO fill wordle
      CC->setEntry( MultiIndex< unsigned long >( ci1 + j, 0 ),  
-                   coverFacetData( ri1 + I, 1, wordle ) ); 
-     // TODO fill wordle
+                   coverFacetData( ri1 + I, 1) ); 
      CC->setEntry( MultiIndex< unsigned long >( ci1 + j, 1 ),  
-                   coverFacetData( ri2 + (j/3), -1, wordle ) ); 
+                   coverFacetData( ri2 + (j/3), -1) ); 
 	}
 
    for (unsigned long j=0; j<4*numNonIdealCells[3]; j++)
 	{ // j % 4  (*mCC[D])( *, ci2+j )
 	 tet = tri4->tetrahedron(nicIx[3][j/4]); fac = tet->triangle( j%4 );
 	 I = nicIxLookup( fac );
-     // TODO fill wordle
      CC->setEntry( MultiIndex< unsigned long >( ci2 + j, 0 ),  
-                   coverFacetData( ri2 + I, 1, wordle ) ); 
-     // TODO fill wordle
+                   coverFacetData( ri2 + I, 1) ); 
      CC->setEntry( MultiIndex< unsigned long >( ci2 + j, 1 ),  
-                   coverFacetData( ri3 + (j/4), -1, wordle ) ); 
+                   coverFacetData( ri3 + (j/4), -1) ); 
 	}
 
    for (unsigned long j=0; j<5*numNonIdealCells[4]; j++) 
@@ -613,12 +563,10 @@ void CellularData::fillMixedHomologyCC()
 	 int sig( (tet->embedding(0).pentachoron() == pen) &&
 		  (tet->embedding(0).tetrahedron() == (j%5)) ? 1 : -1 ); 
 	 I = nicIxLookup( tet );
-     // TODO fill wordle
      CC->setEntry( MultiIndex< unsigned long >( ci3 + j, 0 ),  
-                   coverFacetData( ri3 + I, sig, wordle ) ); 
-     // TODO fill wordle
+                   coverFacetData( ri3 + I, sig) ); 
      CC->setEntry( MultiIndex< unsigned long >( ci3 + j, 1 ),  
-                   coverFacetData( ri4 + (j/5), -sig, wordle ) ); 
+                   coverFacetData( ri4 + (j/5), -sig) ); 
 	}
 
    for (unsigned long j=0; j<numIdealCells[D]; j++)
@@ -629,9 +577,8 @@ void CellularData::fillMixedHomologyCC()
 	  Perm<5> P( fac->edgeMapping( (icIx[D][j] + i) % (D+2) ) );
 	  I = icIxLookup( fac->edge( (icIx[D][j] + i) % (D+2) ), 
        P.pre(icIx[D][j] % (D+2)) );
-      // TODO fill wordle
       CC->setEntry( MultiIndex< unsigned long >( ci4 + j, i ),  
-                    coverFacetData( ri5 + I, -P.sign(), wordle ) ); 
+                    coverFacetData( ri5 + I, -P.sign()) ); 
 	  }
 	}
    // submit CC
@@ -651,22 +598,19 @@ void CellularData::fillMixedHomologyCC()
        edg = fac->edge( (j+i)%3 ); 
        Perm<5> edginc = fac->edgeMapping( (j+i)%3 );
 	   I = nicIxLookup( edg );
-       // TODO fill wordle
        CC->setEntry( MultiIndex< unsigned long >( j, i%3 ),  
         coverFacetData( 2*I + ( edginc.sign()==1 ? 2-i : i-1 ), 
-        edginc.sign(), wordle ) ); 
+        edginc.sign()) ); 
 
-       // TODO fill wordle
        CC->setEntry( MultiIndex< unsigned long >( j, 3+(i%3) ),  
         coverFacetData( ri1 + 3*(j/3)+( (j+i)%3 ), 
-        ( i==1 ? 1 : -1 ), wordle ) ); 
+        ( i==1 ? 1 : -1 )) ); 
 	  }
 	 if (vrt->isIdeal()) 
 	  {
 	   I = icIxLookup( fac, j%3 );
-       // TODO fill wordle
        CC->setEntry( MultiIndex< unsigned long >( j, 0 ),  
-                     coverFacetData( ri4 + I, 1, wordle ) ); 
+                     coverFacetData( ri4 + I, 1) ); 
 	  }
 	}
 
@@ -681,14 +625,12 @@ void CellularData::fillMixedHomologyCC()
       fac = tet->triangle( edginc[i+2] ); 
       Perm<5> facinc = tet->triangleMapping( edginc[i+2] );
 	  I = nicIxLookup( fac );
-      // TODO fill wordle
       CC->setEntry( MultiIndex< unsigned long >( ci1 + j, i%2 ),  
        coverFacetData( ri1 + 3*I + (facinc.pre(edginc[3-i])), 
-                        ( i == 0 ? 1 : -1 ), wordle ) ); 
-      // TODO fill wordle
+                        ( i == 0 ? 1 : -1 )) ); 
       CC->setEntry( MultiIndex< unsigned long >( ci1 + j, 2+(i%2) ),  
        coverFacetData( ri2 + 4*(j/6)+edginc[i+2], 
-       ( i == 0 ? 1 : -1 ), wordle ) ); 
+       ( i == 0 ? 1 : -1 )) ); 
 	 }
 	}
 
@@ -702,16 +644,13 @@ void CellularData::fillMixedHomologyCC()
 	   tet = pen->tetrahedron( facinc[i+3] ); 
        Perm<5> tetinc = pen->tetrahedronMapping( facinc[i+3] );
 	   I = nicIxLookup( tet );
-       // TODO fill wordle
        CC->setEntry( MultiIndex< unsigned long >( ci2 + j, i%2 ),  
         coverFacetData( ri2 + 4*I + tetinc.pre(facinc[4-i]), 
-                     ( i == 0 ? 1 : -1 ), wordle ) ); 
+                     ( i == 0 ? 1 : -1 )) ); 
 	   int sig( (tet->embedding(0).pentachoron() == pen) &&
         (tet->embedding(0).tetrahedron() == facinc[i+3]) ? 1 : -1);
-       // TODO fill wordle
        CC->setEntry( MultiIndex< unsigned long >( ci2 + j, 2+(i%2) ),  
-        coverFacetData( ri3 + 5*(j/10) + facinc[i+3], sig*(i == 0 ? 1 : -1), 
-        wordle ) ); 
+        coverFacetData( ri3 + 5*(j/10) + facinc[i+3], sig*(i == 0 ? 1 : -1)) ); 
 	  }
 	}
 
@@ -723,9 +662,8 @@ void CellularData::fillMixedHomologyCC()
        Perm<5> facinc( tet->triangleMapping( (icIx[D][j] + i) % (D+2)) );
        I = icIxLookup( tet->triangle( (icIx[D][j] + i) % (D+2) ), 
            facinc.pre(icIx[D][j] % (D+2)) );
-       // TODO fill wordle
        CC->setEntry( MultiIndex< unsigned long >( ci3 + j, i ),  
-        coverFacetData( ri4 + I, -facinc.sign(), wordle ) ); 
+        coverFacetData( ri4 + I, -facinc.sign()) ); 
 	  }
 	}
     // submit CC
@@ -744,22 +682,19 @@ void CellularData::fillMixedHomologyCC()
        fac = tet->triangle( (j+i)%4 ); 
        Perm<5> facinc = tet->triangleMapping( (j+i)%4 );  // tet index wrong?
 	   I = nicIxLookup( fac );
-       // TODO fill wordle
        CC->setEntry( MultiIndex< unsigned long >( j, i%4 ),  
-        coverFacetData( 3*I + facinc.pre(j%4), facinc.sign(), wordle ) ); 
+        coverFacetData( 3*I + facinc.pre(j%4), facinc.sign()) ); 
        Perm<5> edginc = tet->edgeMapping( 
         Face<3,1>::edgeNumber[ j%4 ][ (j+i)%4 ] );
-       // TODO fill wordle
        CC->setEntry( MultiIndex< unsigned long >( j, 4+(i%4) ),  
         coverFacetData( ri1 + 6*(j/4) + Face<3,1>::edgeNumber[ j%4 ][ (j+i)%4 ], 
-        (edginc[1] == (j%4) ? 1 : -1) * edginc.sign(), wordle ) ); 
+        (edginc[1] == (j%4) ? 1 : -1) * edginc.sign()) ); 
 	  }
 	 if (vrt->isIdeal())
 	  {
 	   I = icIxLookup( tet, j%4 );
-       // TODO fill wordle
        CC->setEntry( MultiIndex< unsigned long >( j, 0 ),  
-                     coverFacetData( ri3 + I, 1, wordle ) ); 
+                     coverFacetData( ri3 + I, 1) ); 
 	  }
 	}
 
@@ -777,21 +712,19 @@ void CellularData::fillMixedHomologyCC()
          [tetinc.pre(edginc[1])] ) );
 	   // part dual to an edge in tet.
 	   I = nicIxLookup( tet );
-       // TODO fill wordle
        CC->setEntry( MultiIndex< unsigned long >( ci1 + j, i%5 ),  
         coverFacetData( ri1 + 6*I + Face<3,1>::edgeNumber[
         tetinc.pre(edginc[0])][tetinc.pre(edginc[1])], 
-        -( (tetinc*edgtetinc).inverse()*edginc).sign(), wordle ) ); 
+        -( (tetinc*edgtetinc).inverse()*edginc).sign()) ); 
 	   // part dual to a face in pen
 	   Perm<5> facinc( pen->triangleMapping( 
         Face<4,2>::triangleNumber[edginc[0]][edginc[1]][edginc[i]] ) );
 	   Perm<5> delta( edginc.inverse()*facinc*Perm<5>( 2, 
         facinc.pre(edginc[i]) ) );
 	   delta = delta * Perm<5>(0, delta[0]);
-       // TODO fill wordle
        CC->setEntry( MultiIndex< unsigned long >( ci1+j, 5+(i%5) ), 
         coverFacetData( ri2 + 10*(j/10) + Face<4,2>::triangleNumber[
-         edginc[0]][edginc[1]][edginc[i]], delta.sign(), wordle ) ); 
+         edginc[0]][edginc[1]][edginc[i]], delta.sign()) ); 
 	  } 
 	}
 
@@ -803,9 +736,8 @@ void CellularData::fillMixedHomologyCC()
       Perm<5> P( pen->tetrahedronMapping( (icIx[D][j] + i) % (D+2)) );
 	  I = icIxLookup( pen->tetrahedron( (icIx[D][j] + i) % (D+2) ), 
        P.pre(icIx[D][j] % (D+2)) );
-      // TODO fill wordle
       CC->setEntry( MultiIndex< unsigned long >( ci2 + j, i), 
-                   coverFacetData( ri3 + I, -P.sign(), wordle ) ); 
+                   coverFacetData( ri3 + I, -P.sign()) ); 
 	 }
 	}
     // submit CC
@@ -823,26 +755,23 @@ void CellularData::fillMixedHomologyCC()
 	    tet = pen->tetrahedron( (j+i)%5 ); 
         Perm<5> tetinc( pen->tetrahedronMapping( (j+i)%5 ) );
 	    I = nicIxLookup( tet );
-        // TODO fill wordle
         CC->setEntry( MultiIndex< unsigned long >( j, i%5 ), 
          coverFacetData( 4*I + tetinc.pre( j%5 ), 
-          tetinc.sign(), wordle ) ); 
+          tetinc.sign()) ); 
 	    // part dual to edges 0,i
 	    edg = pen->edge( Face<4,1>::edgeNumber[j%5][(i+j)%5] );
 	    Perm<5> edginc( pen->edgeMapping( 
                        Face<4,1>::edgeNumber[j%5][(i+j)%5] ) );
-        // TODO fill wordle
         CC->setEntry( MultiIndex< unsigned long >( j, 5+(i%5) ), 
          coverFacetData( ri1 + 10*(j/5) + Face<4,1>::edgeNumber[j%5][(i+j)%5], 
-          ( (edginc[1] == (j%5)) ? 1 : -1)*edginc.sign(), wordle ) ); 
+          ( (edginc[1] == (j%5)) ? 1 : -1)*edginc.sign()) ); 
        }
       // potentially ideal boundary part
       if (vrt->isIdeal()) 
 		{
          I = icIxLookup( pen, j%5 );
-         // TODO fill wordle
                  CC->setEntry( MultiIndex< unsigned long >( j, 0 ), 
-                               coverFacetData( ri2 + I, 1, wordle ) ); 
+                               coverFacetData( ri2 + I, 1) ); 
 	 	}
 	}   
     // submit CC
@@ -872,20 +801,17 @@ void CellularData::fillMixedHomologyCC()
      { 
       I = lower_bound( icIx[D-1].begin(), icIx[D-1].end(), j ) - 
           icIx[D-1].begin();
-      // TODO fill wordle
       CC->setEntry( MultiIndex< unsigned long >( j, 0 ),
-                    coverFacetData( ri4 + I, 1, wordle ) );
+                    coverFacetData( ri4 + I, 1) );
      }
     else
      { 
       I = lower_bound( nicIx[D-1].begin(), nicIx[D-1].end(), vrt->index() ) - nicIx[D-1].begin();
-      // TODO fill wordle
       CC->setEntry( MultiIndex< unsigned long >( j, 0 ),
-                    coverFacetData( I, ( (j%2)==0 ? -1 : 1 ), wordle ) );
+                    coverFacetData( I, ( (j%2)==0 ? -1 : 1 )) );
      }
-    // TODO fill wordle
     CC->setEntry( MultiIndex< unsigned long >( j, 1 ),
-               coverFacetData( ri1 + (j/2), ( (j%2)==0 ? 1 : -1 ), wordle ) );
+               coverFacetData( ri1 + (j/2), ( (j%2)==0 ? 1 : -1 )) );
   	}
 
    for (unsigned long j=0; j<3*numNonIdealCells[2]; j++)
@@ -893,12 +819,10 @@ void CellularData::fillMixedHomologyCC()
      fac = tri3->triangle(nicIx[2][j/3]); edg = fac->edge( j%3 );
      I = lower_bound( nicIx[D].begin(), nicIx[D].end(), edg->index() ) - nicIx[D].begin();
 
-     // TODO fill wordle
      CC->setEntry( MultiIndex< unsigned long >( ci1 + j, 0 ),
-                    coverFacetData( ri1 + I, 1, wordle ) );
-     // TODO fill wordle
+                    coverFacetData( ri1 + I, 1) );
      CC->setEntry( MultiIndex< unsigned long >( ci1 + j, 1 ),
-                  coverFacetData( ri2 + (j/3), -1, wordle ) );
+                  coverFacetData( ri2 + (j/3), -1) );
 	}
 
    for (unsigned long j=0; j<4*numNonIdealCells[3]; j++)
@@ -908,12 +832,10 @@ void CellularData::fillMixedHomologyCC()
 		  (fac->embedding(0).face() == (j%4)) ? 1 : -1 ); 
 	 I = lower_bound( nicIx[D+1].begin(), nicIx[D+1].end(), fac->index() ) - nicIx[D+1].begin();
 
-     // TODO fill wordle
      CC->setEntry( MultiIndex< unsigned long >( ci2 + j, 0 ),
-                   coverFacetData( ri2 + I, sig, wordle ) );
-     // TODO fill wordle
+                   coverFacetData( ri2 + I, sig) );
      CC->setEntry( MultiIndex< unsigned long >( ci2 + j, 1 ),
-                   coverFacetData( ri3 + (j/4), -sig, wordle ) );
+                   coverFacetData( ri3 + (j/4), -sig) );
 	}
 
    for (unsigned long j=0; j<numIdealCells[D]; j++)
@@ -926,9 +848,8 @@ void CellularData::fillMixedHomologyCC()
             + ( P.pre(icIx[D][j] % (D+2)) ) );
 	   I = lower_bound( icIx[D-1].begin(), icIx[D-1].end(), iX ) - 
             icIx[D-1].begin();
-       // TODO fill wordle
        CC->setEntry( MultiIndex< unsigned long >( ci3 + j, i ),
-                     coverFacetData( ri4 + I, -P.sign(), wordle ) );
+                     coverFacetData( ri4 + I, -P.sign()) );
 	  }
 	}
     // submit CC
@@ -947,22 +868,19 @@ void CellularData::fillMixedHomologyCC()
        edg = fac->edge( (j+i)%3 ); 
        Perm<4> edginc = fac->edgeMapping( (j+i)%3 );
        I = lower_bound( nicIx[D-1].begin(), nicIx[D-1].end(), edg->index() ) - nicIx[D-1].begin();
-       // TODO fill wordle
        CC->setEntry( MultiIndex< unsigned long >( j, (i%3) ),
         coverFacetData( 2*I + ( edginc.sign()==1 ? 2-i : i-1 ), 
-         edginc.sign(), wordle ) );
-       // TODO fill wordle
+         edginc.sign()) );
        CC->setEntry( MultiIndex< unsigned long >( j, 3+(i%3) ),
         coverFacetData( ri1 + 3*(j/3)+( (j+i)%3 ), 
-         ( i==1 ? 1 : -1 ), wordle ) );
+         ( i==1 ? 1 : -1 )) );
       }
     if (vrt->isIdeal()) 
      {
       I = lower_bound( icIx[D-1].begin(), icIx[D-1].end(), j ) - 
               icIx[D-1].begin();
-      // TODO fill wordle
       CC->setEntry( MultiIndex< unsigned long >( j, 0 ),
-                 coverFacetData( ri3 + I, 1, wordle ) );
+                 coverFacetData( ri3 + I, 1) );
      }
     }
    for (unsigned long j=0; j<6*numNonIdealCells[3]; j++) 
@@ -979,14 +897,11 @@ void CellularData::fillMixedHomologyCC()
        I = lower_bound( nicIx[D].begin(), nicIx[D].end(), 
          fac->index() ) - nicIx[D].begin(); 
 
-       // TODO fill wordle
        CC->setEntry( MultiIndex< unsigned long >( ci1 + j, (i%2) ),
         coverFacetData( ri1 + 3*I + (facinc.pre(edginc[3-i])), 
-         ( i == 0 ? 1 : -1 ), wordle ) );
-       // TODO fill wordle
+         ( i == 0 ? 1 : -1 )) );
        CC->setEntry( MultiIndex< unsigned long >( ci1 + j, 2+(i%2) ),
-        coverFacetData( ri2 + 4*(j/6)+edginc[i+2], sig*( i == 0 ? 1 : -1 ), 
-         wordle ) );
+        coverFacetData( ri2 + 4*(j/6)+edginc[i+2], sig*( i == 0 ? 1 : -1 )) );
       }
     }
 
@@ -1000,9 +915,8 @@ void CellularData::fillMixedHomologyCC()
          facinc.pre(icIx[D][j] % (D+2)) );
        I = lower_bound( icIx[D-1].begin(), icIx[D-1].end(), iX ) - 
                         icIx[D-1].begin();
-       // TODO fill wordle
        CC->setEntry( MultiIndex< unsigned long >( ci2 + j, i ),
-        coverFacetData( ri3 + I, -facinc.sign(), wordle ) );
+        coverFacetData( ri3 + I, -facinc.sign()) );
       }
     }
     // submit CC
@@ -1022,24 +936,21 @@ void CellularData::fillMixedHomologyCC()
        Perm<4> facinc = tet->triangleMapping( (j+i)%4 );  
        I = lower_bound( nicIx[D-1].begin(), nicIx[D-1].end(), 
         fac->index() ) - nicIx[D-1].begin();
-       // TODO fill wordle
        CC->setEntry( MultiIndex< unsigned long >( j, (i%4) ),
-        coverFacetData( 3*I + facinc.pre(j%4), facinc.sign(), wordle ) );
+        coverFacetData( 3*I + facinc.pre(j%4), facinc.sign()) );
 
        Perm<4> edginc = tet->edgeMapping( 
         Face<3,1>::edgeNumber[ j%4 ][ (j+i)%4 ] );
-       // TODO fill wordle
        CC->setEntry( MultiIndex< unsigned long >( j, 4+(i%4) ),  
         coverFacetData( ri1 + 6*(j/4) + Face<3,1>::edgeNumber[ j%4 ][ (j+i)%4 ], 
-        (edginc[1] == (j%4) ? 1 : -1) * edginc.sign(), wordle ) );
+        (edginc[1] == (j%4) ? 1 : -1) * edginc.sign()) );
 	  }
      if (vrt->isIdeal())
       {
        I = lower_bound( icIx[D-1].begin(), icIx[D-1].end(), j ) - 
            icIx[D-1].begin();
-       // TODO fill wordle
        CC->setEntry( MultiIndex< unsigned long >( j, 0 ),
-                     coverFacetData( ri2 + I, 1, wordle ) );
+                     coverFacetData( ri2 + I, 1) );
       }
     }
     // submit CC
@@ -1050,7 +961,6 @@ void CellularData::fillMixedHomologyCC()
 void CellularData::fillBoundaryHomologyCC()
 {
  ccMapType* CC(nullptr); // pointer to an NSparseGrid< coverFacetData > 
- GroupExpression wordle; // temp
 
  if (tri4!=nullptr)
   {
@@ -1068,16 +978,14 @@ void CellularData::fillBoundaryHomologyCC()
 	for (unsigned long i=0; i<D+1; i++) if (edg->vertex(i)->isIdeal())
      { // endpt i is ideal, find index
       I = icIxLookup( edg, i );
-      // TODO fill wordle
       CC->setEntry( MultiIndex< unsigned long >( j, i ),
-                coverFacetData(numNonIdealBdryCells[D-1] + I , 1, wordle ) );
+                coverFacetData(numNonIdealBdryCells[D-1] + I , 1) );
      } 
 	else // endpt i is not ideal
      {
       I = bcIxLookup( edg->vertex(i) );
-      // TODO fill wordle
       CC->setEntry( MultiIndex< unsigned long >( j, i ),
-                    coverFacetData( I, ( i == 0 ? -1 : 1 ), wordle ) );
+                    coverFacetData( I, ( i == 0 ? -1 : 1 )) );
      }
     }
    for (unsigned long j=0; j<numIdealCells[D]; j++) 
@@ -1089,10 +997,9 @@ void CellularData::fillBoundaryHomologyCC()
        Perm<5> P( fac->edgeMapping( (icIx[D][j] + i) % (D+2) ) );
        I = icIxLookup( fac->edge( (icIx[D][j] + i) % (D+2) ), 
         P.pre(icIx[D][j] % (D+2)) );
-       // TODO fill wordle
        CC->setEntry( MultiIndex< unsigned long >( 
         numNonIdealBdryCells[D] + j, i ),
-        coverFacetData( numNonIdealBdryCells[D-1] + I, -P.sign(), wordle ) );
+        coverFacetData( numNonIdealBdryCells[D-1] + I, -P.sign()) );
       }
     }
    // submit CC
@@ -1110,15 +1017,13 @@ void CellularData::fillBoundaryHomologyCC()
        // technically for a valid triangulation this never happens
        { // ideal ends of faces	
         I = icIxLookup( fac, i );
-        // TODO fill wordle
         CC->setEntry( MultiIndex< unsigned long >( j, i ),
-              coverFacetData( numNonIdealBdryCells[D-1] + I, 1, wordle ) );
+              coverFacetData( numNonIdealBdryCells[D-1] + I, 1) );
 	   } // standard face boundaries
 	  Perm<5> P( fac->edgeMapping(i) );
       I = bcIxLookup( fac->edge(i) );
-      // TODO fill wordle
       CC->setEntry( MultiIndex< unsigned long >( j, i ),
-                    coverFacetData( I, P.sign(), wordle ) );
+                    coverFacetData( I, P.sign()) );
       }
     }
    for (unsigned long j=0; j<numIdealCells[D]; j++) 
@@ -1130,9 +1035,8 @@ void CellularData::fillBoundaryHomologyCC()
        Perm<5> P( tet->triangleMapping( (icIx[D][j] + i) % (D+2)) );
        I = icIxLookup( tet->triangle( (icIx[D][j] + i) % (D+2) ), 
            P.pre(icIx[D][j] % (D+2)) );
-       // TODO fill wordle
        CC->setEntry(MultiIndex< unsigned long >(numNonIdealBdryCells[D] + j,i),
-           coverFacetData( numNonIdealBdryCells[D-1] + I, -P.sign(), wordle ) );
+           coverFacetData( numNonIdealBdryCells[D-1] + I, -P.sign()) );
       }
     }
    // submit CC
@@ -1149,15 +1053,13 @@ void CellularData::fillBoundaryHomologyCC()
        if (tet->vertex(i)->isIdeal())
         { // ideal ends of faces	
          I = icIxLookup( tet, i );
-         // TODO fill wordle
          CC->setEntry( MultiIndex< unsigned long >( j, i ),
-              coverFacetData( numNonIdealBdryCells[D-1] + I, 1, wordle ) );
+              coverFacetData( numNonIdealBdryCells[D-1] + I, 1) );
         } // standard face boundaries
        Perm<5> P( tet->triangleMapping(i) );
        I = bcIxLookup( tet->triangle(i) );
-       // TODO fill wordle
        CC->setEntry( MultiIndex< unsigned long >( j, i ),
-                 coverFacetData( I, P.sign(), wordle ) );
+                 coverFacetData( I, P.sign()) );
       }
     }
    for (unsigned long j=0; j<numIdealCells[D]; j++) 
@@ -1169,9 +1071,8 @@ void CellularData::fillBoundaryHomologyCC()
       Perm<5> P( pen->tetrahedronMapping( (icIx[D][j] + i) % (D+2)) );
       I = icIxLookup( pen->tetrahedron( (icIx[D][j] + i) % (D+2) ), 
           P.pre(icIx[D][j] % (D+2)) );
-      // TODO fill wordle
       CC->setEntry( MultiIndex< unsigned long >(numNonIdealBdryCells[D]+j,i),
-       coverFacetData( numNonIdealBdryCells[D-1] + I, -P.sign(), wordle ) );
+       coverFacetData( numNonIdealBdryCells[D-1] + I, -P.sign()) );
      }
    }
    // submit CC
@@ -1193,16 +1094,14 @@ void CellularData::fillBoundaryHomologyCC()
      for (unsigned long i=0; i<D+1; i++) if (edg->vertex(i)->isIdeal())
       {   // endpt i is ideal, find index
        I = icIxLookup( edg, i );
-       // TODO fill wordle
        CC->setEntry( MultiIndex< unsigned long >( j, i ),
-        coverFacetData( numNonIdealBdryCells[D-1] + I, 1, wordle ) );
+        coverFacetData( numNonIdealBdryCells[D-1] + I, 1) );
       } 
      else // endpt i is not ideal
       {
        I = bcIxLookup( edg->vertex(i) );
-       // TODO fill wordle
        CC->setEntry( MultiIndex< unsigned long >( j, i ),
-        coverFacetData( I, ( i == 0 ? -1 : 1 ), wordle ) );
+        coverFacetData( I, ( i == 0 ? -1 : 1 )) );
       }
     }
    for (unsigned long j=0; j<numIdealCells[D]; j++) 
@@ -1214,9 +1113,8 @@ void CellularData::fillBoundaryHomologyCC()
        Perm<4> P( fac->edgeMapping( (icIx[D][j] + i) % (D+2) ) );
        I = icIxLookup( fac->edge( (icIx[D][j] + i) % (D+2) ), 
             P.pre(icIx[D][j] % (D+2)) );
-       // TODO fill wordle
        CC->setEntry( MultiIndex< unsigned long >(numNonIdealBdryCells[D]+j,i),
-         coverFacetData( numNonIdealBdryCells[D-1] + I, -P.sign(), wordle ) );
+         coverFacetData( numNonIdealBdryCells[D-1] + I, -P.sign()) );
       }
     }
    // submit CC
@@ -1231,15 +1129,13 @@ void CellularData::fillBoundaryHomologyCC()
        if (fac->vertex(i)->isIdeal())
         { // ideal ends of faces	
          I = icIxLookup( fac, i );
-         // TODO fill wordle
          CC->setEntry( MultiIndex< unsigned long >( j, i ),
-               coverFacetData( numNonIdealBdryCells[D-1] + I, 1, wordle ) );
+               coverFacetData( numNonIdealBdryCells[D-1] + I, 1) );
         } // standard face boundaries
        Perm<4> P( fac->edgeMapping(i) );
        I = bcIxLookup( fac->edge(i) );
-       // TODO fill wordle
        CC->setEntry( MultiIndex< unsigned long >( j, i ),
-                    coverFacetData( I, P.sign(), wordle ) );
+                    coverFacetData( I, P.sign()) );
 	 }
 	}
    for (unsigned long j=0; j<numIdealCells[D]; j++) 
@@ -1251,10 +1147,9 @@ void CellularData::fillBoundaryHomologyCC()
        Perm<4> P( tet->triangleMapping( (icIx[D][j] + i) % (D+2)) );
        I = icIxLookup( tet->triangle( (icIx[D][j] + i) % (D+2) ), 
         P.pre(icIx[D][j] % (D+2)) );
-       // TODO fill wordle
        CC->setEntry( MultiIndex< unsigned long >( 
         numNonIdealBdryCells[D] + j, i ),
-       coverFacetData( numNonIdealBdryCells[D-1] + I, -P.sign(), wordle ) );
+       coverFacetData( numNonIdealBdryCells[D-1] + I, -P.sign()) );
       }
     }
    // submit CC
@@ -1266,7 +1161,6 @@ void CellularData::fillBoundaryHomologyCC()
 void CellularData::fillRelativeHomologyCC()
 {
  ccMapType* CC(nullptr); // pointer to an NSparseGrid< coverFacetData > 
- GroupExpression wordle; // temp
 
  if (tri4 != nullptr)
   {
@@ -1285,9 +1179,8 @@ void CellularData::fillRelativeHomologyCC()
      if ((!edg->vertex(i)->isIdeal()) && (!edg->vertex(i)->isBoundary()))
 	 {
       I = rIxLookup( edg->vertex(i) );
-      // TODO fill wordle
       CC->setEntry( MultiIndex< unsigned long >( j, i ),
-                    coverFacetData( I, ( i == 0 ? -1 : 1 ), wordle ) );
+                    coverFacetData( I, ( i == 0 ? -1 : 1 )) );
 	 }
 	}
    // submit CC
@@ -1302,9 +1195,8 @@ void CellularData::fillRelativeHomologyCC()
       { 
        Perm<5> P( fac->edgeMapping(i) );
        I = rIxLookup( fac->edge(i) );
-       // TODO fill wordle
        CC->setEntry( MultiIndex< unsigned long >( j, i ),
-                     coverFacetData( I, P.sign(), wordle ) );
+                     coverFacetData( I, P.sign()) );
       }
     }
    // submit CC
@@ -1319,9 +1211,8 @@ void CellularData::fillRelativeHomologyCC()
        { 
 	    Perm<5> P( tet->triangleMapping(i) );
         I = rIxLookup( tet->triangle(i) );
-        // TODO fill wordle
         CC->setEntry( MultiIndex< unsigned long >( j, i ),
-                      coverFacetData( I, P.sign(), wordle ) );
+                      coverFacetData( I, P.sign()) );
        }
      }
     // submit CC
@@ -1337,9 +1228,8 @@ void CellularData::fillRelativeHomologyCC()
         { 
          Perm<5> P( pen->tetrahedronMapping(i) );
          I = rIxLookup( pen->tetrahedron(i) );
-         // TODO fill wordle
          CC->setEntry( MultiIndex< unsigned long >( j, i ),
-                       coverFacetData( I, P.sign(), wordle ) );
+                       coverFacetData( I, P.sign()) );
         }
       }
    // submit CC
@@ -1362,9 +1252,8 @@ void CellularData::fillRelativeHomologyCC()
            (!edg->vertex(i)->isBoundary()))
         {
          I = rIxLookup( edg->vertex(i) );
-         // TODO fill wordle
          CC->setEntry( MultiIndex< unsigned long >( j, i ),
-                        coverFacetData( I, ( i == 0 ? -1 : 1 ), wordle ) );
+                        coverFacetData( I, ( i == 0 ? -1 : 1 )) );
         }
       }
      // submit CC
@@ -1381,9 +1270,8 @@ void CellularData::fillRelativeHomologyCC()
          { 
           Perm<4> P( fac->edgeMapping(i) );
           I = rIxLookup( fac->edge(i) );
-          // TODO fill wordle
           CC->setEntry( MultiIndex< unsigned long >( j, i ),
-                       coverFacetData( I, P.sign(), wordle ) );
+                       coverFacetData( I, P.sign()) );
          }
        }
       // submit CC
@@ -1398,9 +1286,8 @@ void CellularData::fillRelativeHomologyCC()
       { 
        Perm<4> P( tet->triangleMapping(i) );
        I = rIxLookup( tet->triangle(i) );
-       // TODO fill wordle
        CC->setEntry( MultiIndex< unsigned long >( j, i ),
-                     coverFacetData( I, P.sign(), wordle ) );
+                     coverFacetData( I, P.sign()) );
       }
     }
    // submit CC
