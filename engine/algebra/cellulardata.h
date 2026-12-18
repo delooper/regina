@@ -1559,6 +1559,15 @@ public:
      */
     CellularData(const CellularData& cloneMe);
     /**
+     * Move constructor.  This is cheap: the triangulation and all
+     * precomputed data are moved, and pointers into the triangulation
+     * remain valid because it lives on the heap.
+     *
+     * The object that was moved from must not be used again, except to
+     * be destroyed.
+     */
+    CellularData(CellularData&&) noexcept = default;
+    /**
      * Destructor.
      */
     ~CellularData() = default;

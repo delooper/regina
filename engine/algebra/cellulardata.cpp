@@ -43,38 +43,33 @@ void correctRelOrMat( MatrixInt &CM, unsigned long domdim,
     const std::vector< std::vector<unsigned long> > &dcIx ); 
 // forward reference, see ncellulardata_init.cpp for details
 
-namespace {
-    MatrixInt transposed(const MatrixInt& m) {
-        MatrixInt ans(m.columns(), m.rows());
-        for (unsigned long i = 0; i < ans.rows(); ++i)
-            for (unsigned long j = 0; j < ans.columns(); ++j)
-                ans(i, j) = m(j, i);
-        return ans;
-    }
-}
-
 const AbelianGroup* CellularData::unmarkedGroup( 
                         const GroupLocator &g_desc) const
 {
  auto p = abelianGroups.find(g_desc);
  if (p != abelianGroups.end()) return p->second.get();
+ // If the marked group is already known, read the group off it rather
+ // than computing another Smith normal form.
+ auto mp = markedAbelianGroups.find(g_desc);
+ if (mp != markedAbelianGroups.end())
+  {
+   if (! mp->second) return nullptr;
+   auto ans = std::make_unique<AbelianGroup>(mp->second->unmarked());
+   return abelianGroups.emplace(g_desc, std::move(ans)).first->second.get();
+  }
  // chain complex of the form A -- ccN --> B -- ccM --> C
  MatrixInt ccM, ccN;
  if (! groupMatrices(g_desc, ccM, ccN)) return nullptr;
- AbelianGroup* mgptr(nullptr);
- if (g_desc.var == coVariant) // homology requested
+ if (g_desc.var == contraVariant) // cohomology: transpose and swap
   {
-   if (g_desc.cof == 0) mgptr = new AbelianGroup( ccM, ccN );
-    else mgptr = new AbelianGroup( ccM, ccN, Integer(g_desc.cof) );
+   MatrixInt t( ccN.transpose() );
+   ccN = ccM.transpose();
+   ccM = std::move(t);
   }
- else // cohomology requested
-  { 
-   MatrixInt ccMt( transposed(ccN) ), ccNt( transposed(ccM) );
-   if (g_desc.cof == 0) mgptr = new AbelianGroup( ccMt, ccNt );
-    else mgptr = new AbelianGroup( ccMt, ccNt, Integer(g_desc.cof) ); 
-  }
- abelianGroups.emplace(g_desc, mgptr);
- return mgptr;
+ std::unique_ptr<AbelianGroup> ans = (g_desc.cof == 0 ?
+     std::make_unique<AbelianGroup>( ccM, ccN ) :
+     std::make_unique<AbelianGroup>( ccM, ccN, Integer(g_desc.cof) ));
+ return abelianGroups.emplace(g_desc, std::move(ans)).first->second.get();
 }
 
 const MarkedAbelianGroup* CellularData::markedGroup( 
@@ -85,21 +80,17 @@ const MarkedAbelianGroup* CellularData::markedGroup(
  // chain complex of the form A -- ccN --> B -- ccM --> C
  MatrixInt ccM, ccN;
  if (! groupMatrices(g_desc, ccM, ccN)) return nullptr;
- MarkedAbelianGroup* mgptr(nullptr);
- if (g_desc.var == coVariant) // homology requested
+ if (g_desc.var == contraVariant) // cohomology: transpose and swap
   {
-   if (g_desc.cof == 0) mgptr = new MarkedAbelianGroup( ccM, ccN );
-    else mgptr = new MarkedAbelianGroup( ccM, ccN, Integer(g_desc.cof) );
+   MatrixInt t( ccN.transpose() );
+   ccN = ccM.transpose();
+   ccM = std::move(t);
   }
- else // cohomology requested
-  { 
-   MatrixInt ccMt( transposed(ccN) ), ccNt( transposed(ccM) );
-   if (g_desc.cof == 0) mgptr = new MarkedAbelianGroup( ccMt, ccNt );
-    else mgptr = new MarkedAbelianGroup( ccMt, ccNt, 
-        Integer(g_desc.cof) ); 
-  }
- markedAbelianGroups.emplace(g_desc, mgptr);
- return mgptr;
+ std::unique_ptr<MarkedAbelianGroup> ans = (g_desc.cof == 0 ?
+     std::make_unique<MarkedAbelianGroup>( ccM, ccN ) :
+     std::make_unique<MarkedAbelianGroup>( ccM, ccN, Integer(g_desc.cof) ));
+ return markedAbelianGroups.emplace(g_desc, std::move(ans)).first->
+     second.get();
 }
 
 // TODO: coefficient LES maps like Bockstein
@@ -1115,7 +1106,7 @@ const MatrixInt* CellularData::integerChainComplex(
    q = genCC.find(c_desc); 
    if (q == genCC.end()) return nullptr; // invalid request
    // q->second is our SparseGrid< coverFacetData > ccMapType; 
-   CellularData::ccMapType thisCC( *q->second ); 
+   const CellularData::ccMapType& thisCC( *q->second ); 
    // build matrix. 
    MatrixInt* buildMat( nullptr ); 
    buildMat = new MatrixInt( cellCount(range_desc), cellCount(c_desc) );

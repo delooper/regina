@@ -181,11 +181,11 @@ std::vector<MatrixInt*> SimplicialAutGrp::homologyH1action() const
         // basic checks isChainMap, isCycleMap, isIso
         #ifdef DEBUG
         if (!hom.isCycleMap()) { 
-            std::cout<<"ERROR! isCycleMap."<<std::endl; throw ImpossibleScenario("SimplicialAutGrp: internal consistency check failed"); }
+            throw ImpossibleScenario("SimplicialAutGrp: internal consistency check failed (ERROR! isCycleMap)"); }
         if (!hom.isChainMap()) {
-            std::cout<<"ERROR! isChainMap."<<std::endl; throw ImpossibleScenario("SimplicialAutGrp: internal consistency check failed"); }
+            throw ImpossibleScenario("SimplicialAutGrp: internal consistency check failed (ERROR! isChainMap)"); }
         if (!hom.isIso())      { 
-            std::cout<<"ERROR! isIso."<<std::endl; throw ImpossibleScenario("SimplicialAutGrp: internal consistency check failed"); }
+            throw ImpossibleScenario("SimplicialAutGrp: internal consistency check failed (ERROR! isIso)"); }
         #endif 
         // put matrix associated to hom into retval.
         retval[i] = new MatrixInt( hom.reducedMatrix() );
@@ -471,11 +471,9 @@ std::vector<HomMarkedAbelianGroup*> SimplicialAutGrp::homologyAction(
 
    retval[A] = new HomMarkedAbelianGroup( *HP, *HP, mat );
    if (!retval[A]->isCycleMap()) { 
-     std::cout<<"NSimplicialAutGrp::homologyAction() ERROR! isCycleMap()."<<
-     std::endl; throw ImpossibleScenario("SimplicialAutGrp: internal consistency check failed"); }
+     throw ImpossibleScenario("SimplicialAutGrp: internal consistency check failed (NSimplicialAutGrp::homologyAction() ERROR! isCycleMap())"); }
    if (!retval[A]->isIsomorphism())      { 
-     std::cout<<"NSimplicialAutGrp::homologyAction() ERROR! isIso()."<<
-     std::endl; throw ImpossibleScenario("SimplicialAutGrp: internal consistency check failed"); }
+     throw ImpossibleScenario("SimplicialAutGrp: internal consistency check failed (NSimplicialAutGrp::homologyAction() ERROR! isIso())"); }
   }
 
  // HP is owned by cDat, which cleans it up.
@@ -502,7 +500,7 @@ std::set< linearFacet > linearFacet::bdryFacets(const Triangulation<3> *tri3,
 {
  std::set< linearFacet > retval;
  if ((!tri3) && (!tri4)) 
-    { std::cout<<"linearFacet::bdryFacets ERROR 1."<<std::endl; throw ImpossibleScenario("SimplicialAutGrp: internal consistency check failed"); }
+    { throw ImpossibleScenario("SimplicialAutGrp: internal consistency check failed (linearFacet::bdryFacets ERROR 1)"); }
  // step 1: copy of this object with single vertex deleted for all vertices. 
  if ( (dim==0) || (sdim==0) ) return std::set< linearFacet >();
  // basic sanity checks
@@ -523,7 +521,7 @@ std::set< linearFacet > linearFacet::bdryFacets(const Triangulation<3> *tri3,
     std::set< unsigned long > VuU( Bi.verticesUnUsed() ); // vertices out of "
     #ifdef DEBUG
     if (sindx >= stdCount) 
-        { std::cout<<"linearFacet::bdryFacets ERROR 2."<<std::endl; throw ImpossibleScenario("SimplicialAutGrp: internal consistency check failed"); }
+        { throw ImpossibleScenario("SimplicialAutGrp: internal consistency check failed (linearFacet::bdryFacets ERROR 2)"); }
     #endif
     // which boundary facet does this live in?  
     // sindx is its STD_coord, so there's non-ideal, ideal and 
@@ -532,7 +530,7 @@ std::set< linearFacet > linearFacet::bdryFacets(const Triangulation<3> *tri3,
       if (tri3) { // the end is the remaining single element of VU
        #ifdef DEBUG
        if (VU.size() != 1) 
-        { std::cout<<"linearFacet::bdryFacets ERROR 3."<<std::endl; throw ImpossibleScenario("SimplicialAutGrp: internal consistency check failed"); }
+        { throw ImpossibleScenario("SimplicialAutGrp: internal consistency check failed (linearFacet::bdryFacets ERROR 3)"); }
        #endif
         const Face<3,1>* edg( tri3->edge( cDat->nicIndex( sdim, sindx ) ) );
         unsigned long I( *VU.begin() );
@@ -543,7 +541,7 @@ std::set< linearFacet > linearFacet::bdryFacets(const Triangulation<3> *tri3,
        { // tri4
         #ifdef DEBUG
         if (VU.size() != 1) 
-         { std::cout<<"linearFacet::bdryFacets ERROR 4."<<std::endl; throw ImpossibleScenario("SimplicialAutGrp: internal consistency check failed"); }
+         { throw ImpossibleScenario("SimplicialAutGrp: internal consistency check failed (linearFacet::bdryFacets ERROR 4)"); }
         #endif
         const Face<4,1>* edg( tri4->edge( cDat->nicIndex( sdim, sindx ) ) );
         unsigned long I( *VU.begin() );
@@ -696,8 +694,7 @@ std::set< linearFacet > linearFacet::bdryFacets(const Triangulation<3> *tri3,
              #ifdef DEBUG
              if (VU.size() != 3) 
               { 
-               std::cout<<"linearFacets::bdryFacets ERROR ?"<<std::endl; 
-               throw ImpossibleScenario("SimplicialAutGrp: internal consistency check failed"); 
+               throw ImpossibleScenario("SimplicialAutGrp: internal consistency check failed (linearFacets::bdryFacets ERROR ?)"); 
               }
              #endif
              linearFacet temp( 0, 2, cDat->nicIxLookup( 
@@ -786,8 +783,7 @@ std::set< linearFacet > linearFacet::bdryFacets(const Triangulation<3> *tri3,
             { // centroid of triangle
              #ifdef DEBUG
              if (VU.size() != 3) 
-              { std::cout<<"linearFacets::bdryFacets ERROR 5"<<std::endl; 
-                throw ImpossibleScenario("SimplicialAutGrp: internal consistency check failed"); }
+              { throw ImpossibleScenario("SimplicialAutGrp: internal consistency check failed (linearFacets::bdryFacets ERROR 5)"); }
              #endif
              linearFacet temp( 0, 2, cDat->nicIxLookup( 
                                      tet->triangle( *VuU.begin() ) ) );
@@ -837,8 +833,7 @@ std::set< linearFacet > linearFacet::bdryFacets(const Triangulation<3> *tri3,
            { 
             #ifdef DEBUG
             if (VuU.size()!=1) 
-             { std::cout<<"linearFacets::bdryFacets ERROR 6."<<std::endl; 
-               throw ImpossibleScenario("SimplicialAutGrp: internal consistency check failed"); }
+             { throw ImpossibleScenario("SimplicialAutGrp: internal consistency check failed (linearFacets::bdryFacets ERROR 6)"); }
             #endif
             Perm<5> tEmb( pen->tetrahedronMapping( *VuU.begin() ) );
             linearFacet temp( 2, 3, cDat->nicIxLookup( 
@@ -955,8 +950,7 @@ std::set< linearFacet > linearFacet::bdryFacets(const Triangulation<3> *tri3,
          {
           #ifdef DEBUG
           if (vCentres.size() != 2) 
-           { std::cout<<"linearFacets::bdryFacets ERROR 7."<<std::endl; 
-             throw ImpossibleScenario("SimplicialAutGrp: internal consistency check failed"); }
+           { throw ImpossibleScenario("SimplicialAutGrp: internal consistency check failed (linearFacets::bdryFacets ERROR 7)"); }
           #endif
           unsigned long max(0);
           for (std::set< centroid >::const_iterator j=vCentres.begin(); 
@@ -1209,9 +1203,7 @@ std::vector< std::set< linearFacet >* > SimplicialAutGrp::fixedPoints() const
           retval[M]->insert( linearFacet(d, d, domFac) ); 
          #ifdef DEBUG
          else if (M==0) { 
-          std::cout<<"NSimplicialAutGrp::fixedpts() Error, missed 0-cell "<<
-                     domFac<<std::endl; 
-          throw ImpossibleScenario("SimplicialAutGrp: internal consistency check failed"); 
+          throw ImpossibleScenario("SimplicialAutGrp: internal consistency check failed (NSimplicialAutGrp::fixedpts() Error, missed 0-cell)"); 
          }
          #endif
         break;
@@ -1247,9 +1239,7 @@ std::vector< std::set< linearFacet >* > SimplicialAutGrp::fixedPoints() const
            }  // test on identity map
           #ifdef DEBUG
           else if (M==0) { 
-           std::cout<<"NSimplicialAutGrp::fixedpts() ERROR, missed 1-cell "<<
-                      domFac<<std::endl; 
-           throw ImpossibleScenario("SimplicialAutGrp: internal consistency check failed"); 
+           throw ImpossibleScenario("SimplicialAutGrp: internal consistency check failed (NSimplicialAutGrp::fixedpts() ERROR, missed 1-cell)"); 
           }
           #endif
        } break;
@@ -1303,9 +1293,7 @@ std::vector< std::set< linearFacet >* > SimplicialAutGrp::fixedPoints() const
             }
           #ifdef DEBUG 
           else if (M==0) { 
-           std::cout<<"NSimplicialAutGrp::fixedpts() ERROR, missed 2-cell "<<
-                      domFac<<std::endl; 
-           throw ImpossibleScenario("SimplicialAutGrp: internal consistency check failed"); 
+           throw ImpossibleScenario("SimplicialAutGrp: internal consistency check failed (NSimplicialAutGrp::fixedpts() ERROR, missed 2-cell)"); 
           }
           #endif
        } break;
@@ -1446,8 +1434,7 @@ std::vector< std::set< linearFacet >* > SimplicialAutGrp::fixedPoints() const
          #ifdef DEBUG
          else if (M==0) 
           { 
-           std::cout<<"\nNSimplicialAutGrp::fixedpts() Error, missed 1-cell "<<
-                      domFac<<std::endl; throw ImpossibleScenario("SimplicialAutGrp: internal consistency check failed"); 
+           throw ImpossibleScenario("SimplicialAutGrp: internal consistency check failed (\nNSimplicialAutGrp::fixedpts() Error, missed 1-cell)"); 
           }
          #endif
        } break;
@@ -1504,9 +1491,7 @@ std::vector< std::set< linearFacet >* > SimplicialAutGrp::fixedPoints() const
          #ifdef DEBUG
          else if (M==0) 
           { 
-           std::cout<<"NSimplicialAutGrp::fixedpts() Error, missed 2-cell "<<
-                      domFac<<std::endl; 
-           throw ImpossibleScenario("SimplicialAutGrp: internal consistency check failed"); 
+           throw ImpossibleScenario("SimplicialAutGrp: internal consistency check failed (NSimplicialAutGrp::fixedpts() Error, missed 2-cell)"); 
           }
          #endif
        } break;
@@ -1583,9 +1568,7 @@ std::vector< std::set< linearFacet >* > SimplicialAutGrp::fixedPoints() const
               } break;
              #ifdef DEBUG
              default: { 
-              std::cout<<"NSimplicialAutGrp::fixedpts() Error, unknown case 3."
-                       <<std::endl; 
-              throw ImpossibleScenario("SimplicialAutGrp: internal consistency check failed"); 
+              throw ImpossibleScenario("SimplicialAutGrp: internal consistency check failed (NSimplicialAutGrp::fixedpts() Error, unknown case 3)"); 
               } 
              break;
              #endif
@@ -1594,9 +1577,7 @@ std::vector< std::set< linearFacet >* > SimplicialAutGrp::fixedPoints() const
          #ifdef DEBUG
          else if (M==0) 
           { 
-           std::cout<<"NSimplicialAutGrp::fixedpts() Error, missed 3-cell "<<
-                      domFac<<std::endl; 
-           throw ImpossibleScenario("SimplicialAutGrp: internal consistency check failed"); 
+           throw ImpossibleScenario("SimplicialAutGrp: internal consistency check failed (NSimplicialAutGrp::fixedpts() Error, missed 3-cell)"); 
           }
          #endif
        } break;
@@ -1699,9 +1680,7 @@ std::vector< std::set< linearFacet >* > SimplicialAutGrp::fixedPoints() const
          #ifdef DEBUG
          else if (M==0) 
            { 
-            std::cout<<"\nNSimplicialAutGrp::fixedpts() Error missed 4-cell."<<
-                       std::endl; 
-            throw ImpossibleScenario("SimplicialAutGrp: internal consistency check failed"); 
+            throw ImpossibleScenario("SimplicialAutGrp: internal consistency check failed (\nNSimplicialAutGrp::fixedpts() Error missed 4-cell)"); 
            }
          #endif
        } break;
@@ -1793,8 +1772,7 @@ GroupPresentation SimplicialAutGrp::groupPresentation() const
         fullMap.begin(), fullMap.end(), composite );
     #ifdef DEBUG
     if ( CI == fullMap.end() ) 
-      { std::cout<<"NSimplicialGroup::groupPresentation()"<<
-                   " ERROR product not found. "<<std::endl; throw ImpossibleScenario("SimplicialAutGrp: internal consistency check failed"); }
+      { throw ImpossibleScenario("SimplicialAutGrp: internal consistency check failed (NSimplicialGroup::groupPresentation())"); }
     #endif
     relij.addTermLast( CI - fullMap.begin(), -1 ); 
     retval.addRelation( relij ); 
