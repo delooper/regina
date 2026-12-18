@@ -1353,6 +1353,22 @@ private:
        const Triangulation<n>& tri, const std::vector<bool>& section) const;
    template <int n>
    void fillDualWordles(const Triangulation<n>& tri);
+   /**
+    * The DUAL_coord boundary maps lifted to the universal cover (the
+    * wordles, for k = 1, ..., n), where cross(s, a) is the word for
+    * crossing facet a of top simplex s.  See cellulardata.init.cover.cpp.
+    */
+   template <int n, typename Cross>
+   std::vector< std::unique_ptr< ccMapType > > dualWordles(
+       const Triangulation<n>& tri, const Cross& cross) const;
+   /**
+    * The homology of the cover given by the permutations rep (of degree
+    * deg), from the wordles of dimensions 1, ..., n.
+    */
+   std::vector<AbelianGroup> coverHomologyFrom(
+       const std::vector<const ccMapType*>& wordles,
+       const std::vector<std::vector<unsigned long>>& rep,
+       size_t deg) const;
    template <int n>
    void fillNewCoordinateSystems(const Triangulation<n>& tri);
 
@@ -2020,6 +2036,34 @@ public:
      *   of coverPresentation().
      */
     std::vector<AbelianGroup> coverHomology(
+        const std::vector<std::vector<unsigned long>>& rep) const;
+
+    /**
+     *  Computes the homology of the covering space of the manifold given
+     *  by a permutation representation of the fundamental group described
+     *  by a group presentation locator.
+     *
+     *  For a new locator (see GroupPresLocator) of the whole manifold, in
+     *  STD_coord, DUAL_coord or MIX_coord with any corner, \a rep gives
+     *  one permutation for each generator of groupPresentation(g), all of
+     *  the same degree d; the permutation for generator x sends i to
+     *  rep[x][i], and a word acts by following its generators from left to
+     *  right (the monodromy of the cover as each loop is walked).  The
+     *  representation is pulled back along the canonical map from the
+     *  DUAL_coord presentation with the same corner, and the DUAL_coord
+     *  cells are lifted to the cover.  For the legacy locator
+     *  GroupPresLocator(whole_manifold, 0) this is coverHomology(rep).
+     *
+     *  @return the groups H_0, ..., H_n of the degree d cover, where n is
+     *   the dimension: of the cover itself for a manifold with real
+     *   boundary, and of the cover of the compact manifold with the ideal
+     *   vertices truncated for an ideal triangulation.
+     *  @throws InvalidArgument if \a g does not describe the fundamental
+     *   group of the whole manifold, or the permutations do not all have
+     *   the same degree, are not permutations, or do not satisfy the
+     *   relations of groupPresentation(g).
+     */
+    std::vector<AbelianGroup> coverHomology(const GroupPresLocator& g,
         const std::vector<std::vector<unsigned long>>& rep) const;
 
     /**

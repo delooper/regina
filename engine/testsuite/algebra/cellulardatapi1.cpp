@@ -948,3 +948,266 @@ TEST(CellularDataPi1Test, hurewicz) {
         CellularData::standard_boundary)), nullptr);
     EXPECT_TRUE(cd.pi1CoordinateIsomorphismsVerified());
 }
+
+namespace {
+    // All representations of p in S_k, with the first generator sent to
+    // one permutation of each cycle type (so every conjugacy class of
+    // representations appears at least once).
+    std::vector<Rep> allReps(const GroupPresentation& p, size_t k) {
+        size_t g = p.countGenerators();
+        std::vector<Rep> ans;
+        if (g == 0) {
+            ans.push_back({ k, {} });
+            return ans;
+        }
+        std::vector<Perm> all;
+        Perm q = permIdentity(k);
+        do
+            all.push_back(q);
+        while (std::next_permutation(q.begin(), q.end()));
+        std::vector<Perm> classes;
+        std::set<std::vector<int>> types;
+        for (const auto& x : all) {
+            std::vector<int> type;
+            std::vector<bool> done(k, false);
+            for (size_t i = 0; i < k; ++i) {
+                int len = 0;
+                for (size_t j = i; ! done[j]; j = x[j]) {
+                    done[j] = true;
+                    ++len;
+                }
+                if (len)
+                    type.push_back(len);
+            }
+            std::sort(type.begin(), type.end());
+            if (types.insert(type).second)
+                classes.push_back(x);
+        }
+        std::vector<std::vector<const GroupExpression*>> closeAt(g);
+        for (const auto& r : p.relations()) {
+            size_t m = 0;
+            for (const auto& t : r.terms())
+                m = std::max(m, t.generator);
+            if (! r.terms().empty())
+                closeAt[m].push_back(&r);
+        }
+        const Perm id = permIdentity(k);
+        std::vector<Perm> cur(g);
+        std::function<void(size_t)> search = [&](size_t i) {
+            if (i == g) {
+                ans.push_back({ k, cur });
+                return;
+            }
+            for (const auto& x : (i == 0 ? classes : all)) {
+                cur[i] = x;
+                bool ok = true;
+                for (auto r : closeAt[i])
+                    if (evaluate(*r, cur, k) != id) {
+                        ok = false;
+                        break;
+                    }
+                if (ok)
+                    search(i + 1);
+            }
+        };
+        search(0);
+        return ans;
+    }
+
+    // A canonical form of a representation under conjugation, or an empty
+    // vector if it is not transitive.
+    std::vector<int> canonicalForm(const Rep& r) {
+        size_t k = r.k, g = r.images.size();
+        std::vector<int> best;
+        for (size_t start = 0; start < k; ++start) {
+            std::vector<int> label(k, -1);
+            std::vector<size_t> order { start };
+            label[start] = 0;
+            for (size_t h = 0; h < order.size(); ++h)
+                for (size_t x = 0; x < g; ++x) {
+                    size_t y = r.images[x][order[h]];
+                    if (label[y] < 0) {
+                        label[y] = int(order.size());
+                        order.push_back(y);
+                    }
+                }
+            if (order.size() < k)
+                return {};
+            std::vector<int> form;
+            for (size_t x = 0; x < g; ++x)
+                for (size_t i = 0; i < k; ++i)
+                    form.push_back(label[r.images[x][order[i]]]);
+            if (best.empty() || form < best)
+                best = std::move(form);
+        }
+        return best;
+    }
+
+    // The transitive representations of p in S_k, one from each
+    // conjugacy class, found for a simplified copy and pulled back to p.
+    std::vector<std::vector<std::vector<unsigned long>>> transitiveReps(
+            const GroupPresentation& p, size_t k) {
+        GroupPresentation s(p);
+        std::optional<HomGroupPresentation> h = s.simplify();
+        std::set<std::vector<int>> seen;
+        std::vector<std::vector<std::vector<unsigned long>>> ans;
+        for (const auto& r : allReps(s, k)) {
+            std::vector<int> form = canonicalForm(r);
+            if (form.empty() || ! seen.insert(form).second)
+                continue;
+            std::vector<std::vector<unsigned long>> pulled;
+            for (size_t i = 0; i < p.countGenerators(); ++i) {
+                Perm img = (h ? evaluate(h->evaluate(i), r.images, k) :
+                    r.images[i]);
+                pulled.emplace_back(img.begin(), img.end());
+            }
+            ans.push_back(std::move(pulled));
+        }
+        return ans;
+    }
+
+    // The abelianisations of the index k subgroups, one from each
+    // conjugacy class, as Regina's own enumerateCovers() finds them.
+    std::vector<std::string> subgroupH1s(const GroupPresentation& p,
+            size_t k) {
+        GroupPresentation s(p);
+        s.simplify();
+        std::vector<std::string> ans;
+        auto act = [&](GroupPresentation&& sub) {
+            ans.push_back(sub.abelianisation().str());
+        };
+        switch (k) {
+            case 2: s.enumerateCovers<2>(act); break;
+            case 3: s.enumerateCovers<3>(act); break;
+            case 4: s.enumerateCovers<4>(act); break;
+            case 5: s.enumerateCovers<5>(act); break;
+            default: break;
+        }
+        std::sort(ans.begin(), ans.end());
+        return ans;
+    }
+
+    template <int n>
+    void checkCovers(const Named<n>& m, size_t maxDegree) {
+        SCOPED_TRACE(m.name);
+        CellularData cd(m.tri);
+        long chi = 0;
+        for (int k = 0; k <= n; ++k) {
+            long r = cd.unmarkedGroup(CellularData::GroupLocator(k,
+                CellularData::coVariant, CellularData::DUAL_coord, 0))->rank();
+            chi += (k % 2 ? -r : r);
+        }
+        std::vector<PresLocator> locs { PresLocator(
+            CellularData::whole_manifold) };
+        for (Hcs h : wholeSystems)
+            locs.push_back(PresLocator(h));
+        locs.push_back(PresLocator(CellularData::STD_coord,
+            CellularData::whole_manifold, std::nullopt,
+            Corner(m.tri.size() - 1, n)));
+        for (size_t d = 2; d <= maxDegree; ++d) {
+            SCOPED_TRACE(d);
+            std::vector<std::string> expect = subgroupH1s(
+                *cd.groupPresentation(PresLocator(CellularData::STD_coord)),
+                d);
+            for (size_t i = 0; i < locs.size(); ++i) {
+                SCOPED_TRACE(i);
+                const GroupPresentation* p = cd.groupPresentation(locs[i]);
+                ASSERT_NE(p, nullptr);
+                std::vector<std::string> got;
+                for (const auto& rep : transitiveReps(*p, d)) {
+                    std::vector<AbelianGroup> hom =
+                        cd.coverHomology(locs[i], rep);
+                    ASSERT_EQ(hom.size(), n + 1);
+                    EXPECT_EQ(hom[0], AbelianGroup(1));
+                    long c = 0;
+                    for (int k = 0; k <= n; ++k)
+                        c += (k % 2 ? -1 : 1) * long(hom[k].rank());
+                    EXPECT_EQ(c, long(d) * chi);
+                    got.push_back(hom[1].str());
+                }
+                std::sort(got.begin(), got.end());
+                EXPECT_EQ(got, expect);
+            }
+        }
+        // A representation of MIX_coord, pulled back along the canonical
+        // maps, gives the same cover in every coordinate system.
+        for (size_t d = 2; d <= maxDegree; ++d) {
+            const GroupPresentation* mix = cd.groupPresentation(
+                PresLocator(CellularData::MIX_coord));
+            for (const auto& rep : transitiveReps(*mix, d)) {
+                std::vector<AbelianGroup> want = cd.coverHomology(
+                    PresLocator(CellularData::MIX_coord), rep);
+                for (Hcs h : { CellularData::STD_coord,
+                        CellularData::DUAL_coord }) {
+                    const HomGroupPresentation* f = cd.homGroupPresentation(
+                        HomPresLocator(PresLocator(h),
+                        PresLocator(CellularData::MIX_coord)));
+                    ASSERT_NE(f, nullptr);
+                    std::vector<Perm> repPerms;
+                    for (const auto& x : rep)
+                        repPerms.emplace_back(x.begin(), x.end());
+                    std::vector<std::vector<unsigned long>> back;
+                    for (size_t i = 0; i < f->domain().countGenerators();
+                            ++i) {
+                        Perm img = evaluate(f->evaluate(i), repPerms, d);
+                        back.emplace_back(img.begin(), img.end());
+                    }
+                    EXPECT_EQ(cd.coverHomology(PresLocator(h), back), want);
+                }
+            }
+        }
+
+        // The trivial cover is the manifold.
+        for (const auto& loc : locs) {
+            std::vector<std::vector<unsigned long>> triv(
+                cd.groupPresentation(loc)->countGenerators(),
+                std::vector<unsigned long>{ 0 });
+            std::vector<AbelianGroup> hom = cd.coverHomology(loc, triv);
+            for (int k = 0; k <= n; ++k)
+                EXPECT_EQ(hom[k], *cd.unmarkedGroup(CellularData::GroupLocator(
+                    k, CellularData::coVariant, CellularData::DUAL_coord, 0)));
+        }
+        // Bad requests.
+        EXPECT_THROW(cd.coverHomology(PresLocator(CellularData::STD_BDRY_coord),
+            {}), regina::InvalidArgument);
+        const GroupPresentation* p = cd.groupPresentation(
+            PresLocator(CellularData::MIX_coord));
+        EXPECT_THROW(cd.coverHomology(PresLocator(CellularData::MIX_coord),
+            std::vector<std::vector<unsigned long>>(p->countGenerators() + 1,
+            std::vector<unsigned long>{ 0 })), regina::InvalidArgument);
+    }
+}
+
+TEST(CellularDataPi1Test, covers3) {
+    checkCovers(Named<3>{ "figure eight", Example<3>::figureEight() }, 4);
+    checkCovers(Named<3>{ "trefoil", Example<3>::trefoil() }, 4);
+    checkCovers(Named<3>{ "Gieseking", Example<3>::gieseking() }, 4);
+    // The Poincare sphere's first covers have degree 5 (from A_5).
+    checkCovers(Named<3>{ "Poincare", Example<3>::poincare() }, 5);
+    checkCovers(Named<3>{ "L(8,3)", Example<3>::lens(8, 3) }, 4);
+    checkCovers(Named<3>{ "genus 2 handlebody", Example<3>::handlebody(2) },
+        3);
+    checkCovers(Named<3>{ "solid Klein bottle",
+        Example<3>::solidKleinBottle() }, 4);
+    {
+        Triangulation<3> t = Example<3>::whitehead();
+        t.truncate(t.vertex(0));
+        t.simplify();
+        checkCovers(Named<3>{ "Whitehead, one cusp truncated", t }, 3);
+    }
+}
+
+TEST(CellularDataPi1Test, covers4) {
+    checkCovers(Named<4>{ "RP4", Example<4>::rp4() }, 2);
+    {
+        Triangulation<4> t = Example<4>::iBundle(Example<3>::poincare());
+        t.finiteToIdeal();
+        t.simplify();
+        checkCovers(Named<4>{ "Poincare x I, coned (ideal)", t }, 3);
+    }
+    {
+        Triangulation<4> t = Example<4>::iBundle(Example<3>::lens(3, 1));
+        t.simplify();
+        checkCovers(Named<4>{ "L(3,1) x I", t }, 3);
+    }
+}

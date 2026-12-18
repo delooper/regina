@@ -63,6 +63,7 @@
 #include <map>
 #include <memory>
 #include <numeric>
+#include <type_traits>
 #include <vector>
 
 #include "algebra/abeliangroup.h"
@@ -145,25 +146,13 @@ struct DualLift {
 
 } // anonymous namespace
 
-template <int n>
-void CellularData::fillDualWordles(const Triangulation<n>& tri) {
+template <int n, typename Cross>
+std::vector<std::unique_ptr<CellularData::ccMapType>>
+        CellularData::dualWordles(const Triangulation<n>& tri,
+        const Cross& cross) const {
     MixCubes<n> mc(nicIx);
     const unsigned ALL = (1u << (n + 1)) - 1;
-
-    // The word for crossing facet a of simplex s, using the maximal tree
-    // and the generators of groupPresentation(whole_manifold): a facet not
-    // in the tree is a generator, oriented from embedding(0) to
-    // embedding(1).
-    auto cross = [&](const Simplex<n>* s, int a) {
-        GroupExpression w;
-        auto F = s->template face<n - 1>(a);
-        if (! F->isBoundary() && ! inMaximalTree(F)) {
-            const auto& e0 = F->embedding(0);
-            bool forward = (e0.simplex() == s && e0.face() == a);
-            w.addTermLast(pi1Lookup(F), forward ? 1 : -1);
-        }
-        return w;
-    };
+    std::vector<std::unique_ptr<ccMapType>> ans;
 
     // --- Lifts of the interior dual cells. ---
     // lift[k][J] for the dual k-cell J, i.e., the face dcIx[k][J].
@@ -308,8 +297,30 @@ void CellularData::fillDualWordles(const Triangulation<n>& tri) {
         }
         if (check != oldD)
             fail("the wordled complex does not match DUAL_coord");
-        genCC[ChainComplexLocator(k, DUAL_coord)] = std::move(cc);
+        ans.push_back(std::move(cc));
     }
+    return ans;
+}
+
+template <int n>
+void CellularData::fillDualWordles(const Triangulation<n>& tri) {
+    // The word for crossing facet a of simplex s, using the maximal tree
+    // and the generators of groupPresentation(whole_manifold): a facet not
+    // in the tree is a generator, oriented from embedding(0) to
+    // embedding(1).
+    auto cross = [&](const Simplex<n>* s, int a) {
+        GroupExpression w;
+        auto F = s->template face<n - 1>(a);
+        if (! F->isBoundary() && ! inMaximalTree(F)) {
+            const auto& e0 = F->embedding(0);
+            bool forward = (e0.simplex() == s && e0.face() == a);
+            w.addTermLast(pi1Lookup(F), forward ? 1 : -1);
+        }
+        return w;
+    };
+    auto w = dualWordles<n>(tri, cross);
+    for (int k = 1; k <= n; ++k)
+        genCC[ChainComplexLocator(k, DUAL_coord)] = std::move(w[k - 1]);
 }
 
 void CellularData::fillDualWordles() {
@@ -339,26 +350,12 @@ long CellularData::coverGenerator(unsigned long facet) const {
     }
 }
 
-std::vector<AbelianGroup> CellularData::coverHomology(
-        const std::vector<std::vector<unsigned long>>& rep) const {
-    const GroupPresentation& pres = coverPresentation();
-    if (rep.size() != pres.countGenerators())
-        throw InvalidArgument("coverHomology(): one permutation is needed "
-            "for each generator of coverPresentation()");
-    size_t deg = (rep.empty() ? 1 : rep[0].size());
-    for (const auto& p : rep) {
-        if (p.size() != deg)
-            throw InvalidArgument("coverHomology(): the permutations "
-                "must all have the same degree");
-        std::vector<char> hit(deg, 0);
-        for (auto i : p) {
-            if (i >= deg || hit[i])
-                throw InvalidArgument("coverHomology(): not a permutation");
-            hit[i] = 1;
-        }
-    }
-    // the action of a word: follow the path, applying each generator
-    auto act = [&](const GroupExpression& w) {
+namespace {
+    // The action of a word on the sheets {0, ..., deg-1}: follow the word,
+    // applying the permutation of each generator in turn (rep[g] sends i to
+    // rep[g][i]).
+    std::vector<unsigned long> actOn(const GroupExpression& w,
+            const std::vector<std::vector<unsigned long>>& rep, size_t deg) {
         std::vector<unsigned long> img(deg);
         std::iota(img.begin(), img.end(), 0);
         for (const auto& term : w.terms()) {
@@ -372,26 +369,56 @@ std::vector<AbelianGroup> CellularData::coverHomology(
                     x = (term.exponent > 0 ? p[x] : inv[x]);
         }
         return img;
-    };
-    for (const auto& rel : pres.relations()) {
-        auto img = act(rel);
-        for (size_t i = 0; i < deg; ++i)
-            if (img[i] != i)
-                throw InvalidArgument("coverHomology(): the permutations "
-                    "do not satisfy the relations of coverPresentation()");
     }
 
+    // Checks that rep has one permutation of a common degree for each
+    // generator of pres, and that the relations act trivially; returns the
+    // degree.
+    size_t checkRep(const GroupPresentation& pres,
+            const std::vector<std::vector<unsigned long>>& rep,
+            const char* which) {
+        if (rep.size() != pres.countGenerators())
+            throw InvalidArgument(std::string("coverHomology(): one "
+                "permutation is needed for each generator of ") + which);
+        size_t deg = (rep.empty() ? 1 : rep[0].size());
+        for (const auto& p : rep) {
+            if (p.size() != deg)
+                throw InvalidArgument("coverHomology(): the permutations "
+                    "must all have the same degree");
+            std::vector<char> hit(deg, 0);
+            for (auto i : p) {
+                if (i >= deg || hit[i])
+                    throw InvalidArgument("coverHomology(): not a "
+                        "permutation");
+                hit[i] = 1;
+            }
+        }
+        for (const auto& rel : pres.relations()) {
+            auto img = actOn(rel, rep, deg);
+            for (size_t i = 0; i < deg; ++i)
+                if (img[i] != i)
+                    throw InvalidArgument(std::string("coverHomology(): the "
+                        "permutations do not satisfy the relations of ") +
+                        which);
+        }
+        return deg;
+    }
+}
+
+std::vector<AbelianGroup> CellularData::coverHomologyFrom(
+        const std::vector<const ccMapType*>& wordles,
+        const std::vector<std::vector<unsigned long>>& rep,
+        size_t deg) const {
     unsigned long aDim = (tri3 ? 3 : 4);
     std::vector<MatrixInt> bd(aDim + 2);
     bd[0] = MatrixInt(0, numDualCells[0] * deg);
     bd[aDim + 1] = MatrixInt(numDualCells[aDim] * deg, 0);
     for (unsigned long k = 1; k <= aDim; ++k) {
         MatrixInt m(numDualCells[k - 1] * deg, numDualCells[k] * deg);
-        const ccMapType& cc = *genCC.at(ChainComplexLocator(k, DUAL_coord));
-        for (const auto& [idx, data] : cc.grid()) {
+        for (const auto& [idx, data] : wordles[k - 1]->grid()) {
             // Sheet i of the face appears in sheet img[i] of the cell,
             // where img is the action of the wordle.
-            auto img = act(data.trans);
+            auto img = actOn(data.trans, rep, deg);
             for (size_t i = 0; i < deg; ++i)
                 m(data.cellNo * deg + i, idx[0] * deg + img[i]) +=
                     data.sig;
@@ -402,6 +429,85 @@ std::vector<AbelianGroup> CellularData::coverHomology(
     for (unsigned long k = 0; k <= aDim; ++k)
         ans.emplace_back(bd[k], bd[k + 1]);
     return ans;
+}
+
+std::vector<AbelianGroup> CellularData::coverHomology(
+        const std::vector<std::vector<unsigned long>>& rep) const {
+    size_t deg = checkRep(coverPresentation(), rep, "coverPresentation()");
+    unsigned long aDim = (tri3 ? 3 : 4);
+    std::vector<const ccMapType*> wordles;
+    for (unsigned long k = 1; k <= aDim; ++k)
+        wordles.push_back(genCC.at(ChainComplexLocator(k, DUAL_coord)).get());
+    return coverHomologyFrom(wordles, rep, deg);
+}
+
+std::vector<AbelianGroup> CellularData::coverHomology(
+        const GroupPresLocator& g,
+        const std::vector<std::vector<unsigned long>>& rep) const {
+    if (! g.hcs) {
+        if (g.sub_man != whole_manifold || g.component_index != 0)
+            throw InvalidArgument("coverHomology(): only the whole "
+                "manifold has covers here");
+        return coverHomology(rep);
+    }
+    if (*g.hcs != STD_coord && *g.hcs != DUAL_coord && *g.hcs != MIX_coord)
+        throw InvalidArgument("coverHomology(): only the whole manifold "
+            "has covers here");
+    const Pi1Data* P = pi1Data(g);
+    if (! P)
+        throw InvalidArgument("coverHomology(): the locator describes no "
+            "fundamental group");
+    size_t deg = checkRep(P->pres, rep, "groupPresentation(g)");
+
+    // Pull the representation back to the DUAL_coord presentation with the
+    // same corner, along the canonical map.
+    GroupPresLocator dualLoc(DUAL_coord, whole_manifold, std::nullopt,
+        P->corner);
+    const Pi1Data* D = pi1Data(dualLoc);
+    const HomGroupPresentation* psi = homGroupPresentation(
+        HomGroupPresLocator(dualLoc, g));
+    if (! D || ! psi)
+        throw ImpossibleScenario("coverHomology(): no map from DUAL_coord");
+    // The wordles below follow the conventions of coverPresentation(),
+    // whose words are read backwards and whose permutations act the other
+    // way; so each DUAL_coord generator gets the inverse of the action of
+    // its image.
+    std::vector<std::vector<unsigned long>> back;
+    for (size_t x = 0; x < D->pres.countGenerators(); ++x) {
+        auto img = actOn(psi->evaluate(x), rep, deg);
+        std::vector<unsigned long> inv(deg);
+        for (size_t i = 0; i < deg; ++i)
+            inv[img[i]] = i;
+        back.push_back(std::move(inv));
+    }
+
+    // The DUAL_coord wordles for that presentation: a facet not in its
+    // maximal tree is a generator, oriented from embedding(0) to
+    // embedding(1), as the DUAL_coord 1-cells are.
+    auto wordleSet = [&](const auto& tri) {
+        constexpr int n = std::remove_cvref_t<decltype(tri)>::dimension;
+        auto cross = [&](const Simplex<n>* s, int a) {
+            GroupExpression w;
+            auto F = s->template face<n - 1>(a);
+            if (F->isBoundary())
+                return w;
+            auto it = std::lower_bound(dcIx[1].begin(), dcIx[1].end(),
+                F->index());
+            long gen = D->gen[it - dcIx[1].begin()];
+            if (gen >= 0) {
+                const auto& e0 = F->embedding(0);
+                bool forward = (e0.simplex() == s && e0.face() == a);
+                w.addTermLast(gen, forward ? 1 : -1);
+            }
+            return w;
+        };
+        return dualWordles<n>(tri, cross);
+    };
+    auto owned = (tri3 ? wordleSet(*tri3) : wordleSet(*tri4));
+    std::vector<const ccMapType*> wordles;
+    for (const auto& w : owned)
+        wordles.push_back(w.get());
+    return coverHomologyFrom(wordles, back, deg);
 }
 
 } // namespace regina
