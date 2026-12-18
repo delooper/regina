@@ -524,6 +524,16 @@ TEST(CellularDataTest, emptyTriangulation) {
     check(Triangulation<4>());
 }
 
+TEST(CellularDataTest, invalidTriangulation) {
+    // One tetrahedron with faces 0 and 1 glued so that edge 23 is
+    // identified with itself in reverse.
+    Triangulation<3> tri;
+    auto t = tri.newTetrahedron();
+    t->join(0, t, regina::Perm<4>(1, 0, 3, 2));
+    ASSERT_FALSE(tri.isValid());
+    EXPECT_THROW({ CellularData c(tri); }, regina::InvalidArgument);
+}
+
 TEST(CellularDataTest, coverFacetDataAssignment) {
     // Assignment used to append the word instead of replacing it.
     regina::GroupExpression a, b;

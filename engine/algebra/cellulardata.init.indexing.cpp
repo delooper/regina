@@ -31,6 +31,7 @@
 #include "maths/primes.h"
 #include "algebra/cellulardata.h"
 #include "maths/perm.h"
+#include "utilities/exception.h"
 
 #include <map>
 #include <list>
@@ -310,6 +311,8 @@ CellularData::CellularData(const Triangulation<4>& input):
 //  normalsDim4BdryFaces(0),  normalsDim4BdryEdges(0), 
 // normalsDim3BdryEdges(0), normalsDim3BdryVertices(0) // orientations
 {
+ if (! input.isValid())
+  throw InvalidArgument("CellularData: the triangulation must be valid");
  setupIndices( tri4.get(), nicIx, icIx, dcIx, bcIx, rIx, numStandardCells, 
     numDualCells, numMixCells, numStandardBdryCells, numNonIdealCells, 
     numIdealCells, numNonIdealBdryCells, numRelativeCells, numDualRelCells, 
@@ -344,6 +347,8 @@ CellularData::CellularData(const Triangulation<3>& input):
 //  normalsDim4BdryFaces(0),  normalsDim4BdryEdges(0), normalsDim3BdryEdges(0), 
 // normalsDim3BdryVertices(0) // orientations
 {
+ if (! input.isValid())
+  throw InvalidArgument("CellularData: the triangulation must be valid");
  setupIndices( tri3.get(), nicIx, icIx, dcIx, bcIx, rIx, numStandardCells, 
     numDualCells, numMixCells, numStandardBdryCells, numNonIdealCells, 
     numIdealCells, numNonIdealBdryCells, numRelativeCells, numDualRelCells, 
