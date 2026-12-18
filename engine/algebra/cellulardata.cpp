@@ -43,150 +43,62 @@ void correctRelOrMat( MatrixInt &CM, unsigned long domdim,
     const std::vector< std::vector<unsigned long> > &dcIx ); 
 // forward reference, see ncellulardata_init.cpp for details
 
+namespace {
+    MatrixInt transposed(const MatrixInt& m) {
+        MatrixInt ans(m.columns(), m.rows());
+        for (unsigned long i = 0; i < ans.rows(); ++i)
+            for (unsigned long j = 0; j < ans.columns(); ++j)
+                ans(i, j) = m(j, i);
+        return ans;
+    }
+}
+
 const AbelianGroup* CellularData::unmarkedGroup( 
                         const GroupLocator &g_desc) const
 {
- unsigned long aDim = ( (tri4 != nullptr) ? 4 : 3 );
- unsigned long topDim = ( (g_desc.hcs==STD_BDRY_coord) || 
-    (g_desc.hcs==DUAL_BDRY_coord) || (g_desc.hcs==MIX_BDRY_coord) ) ?
-     aDim-1 : aDim; // the highest dimensional cell for this cell complex.
- std::map< GroupLocator, std::unique_ptr< AbelianGroup > >::const_iterator p;
- p = abelianGroups.find(g_desc);
+ auto p = abelianGroups.find(g_desc);
  if (p != abelianGroups.end()) return p->second.get();
- // we know there's no group matching g_desc in markedAbelianGroups. 
- // so is the request out-of-bounds? 
-
- if (g_desc.dim > topDim) return nullptr;
- // chain complex of the form A -- ccN --> B -- ccM --> C, compute ccN and ccM
- const MatrixInt* ccN = integerChainComplex( 
-                         ChainComplexLocator( g_desc.dim+1, g_desc.hcs ) );
- const MatrixInt* ccM = integerChainComplex( 
-                         ChainComplexLocator( g_desc.dim, g_desc.hcs ) );
- const MatrixInt* tempMat(nullptr);
- if ( g_desc.dim == 0 ) 
-  {
-   tempMat = new MatrixInt( 0, cellCount( 
-                             ChainComplexLocator( 0, g_desc.hcs) ) );
-   ccM = tempMat;
-  }
- if ( g_desc.dim == topDim )
-  {
-   tempMat = new MatrixInt( cellCount( 
-                             ChainComplexLocator( topDim, g_desc.hcs ) ), 0 );
-   ccN = tempMat;
-  } 
- if ( (!ccN) || (!ccM) )
-  { // this coordinate system is not available for this triangulation
-   if (tempMat != nullptr) delete tempMat;
-   return nullptr;
-  }
- // let's construct the group, this will be it, eventually.
+ // chain complex of the form A -- ccN --> B -- ccM --> C
+ MatrixInt ccM, ccN;
+ if (! groupMatrices(g_desc, ccM, ccN)) return nullptr;
  AbelianGroup* mgptr(nullptr);
-
  if (g_desc.var == coVariant) // homology requested
   {
-   if (g_desc.cof == 0) mgptr = new AbelianGroup( *ccM, *ccN );
-    else mgptr = new AbelianGroup( *ccM, *ccN, Integer(g_desc.cof) );
-
-   auto* mabgptr =  
- 	&abelianGroups;
-   mabgptr->emplace(g_desc,mgptr); 
+   if (g_desc.cof == 0) mgptr = new AbelianGroup( ccM, ccN );
+    else mgptr = new AbelianGroup( ccM, ccN, Integer(g_desc.cof) );
   }
  else // cohomology requested
   { 
-   MatrixInt ccMt( ccN->columns(), ccN->rows() );
-   for (unsigned long i=0; i<ccMt.rows(); i++) 
-    for (unsigned long j=0; j<ccMt.columns(); j++)
-     ccMt(i,j) = (*ccN)(j,i);
-   MatrixInt ccNt( ccM->columns(), ccM->rows() );
-   for (unsigned long i=0; i<ccNt.rows(); i++) 
-    for (unsigned long j=0; j<ccNt.columns(); j++)
-     ccNt(i,j) = (*ccM)(j,i);
+   MatrixInt ccMt( transposed(ccN) ), ccNt( transposed(ccM) );
    if (g_desc.cof == 0) mgptr = new AbelianGroup( ccMt, ccNt );
     else mgptr = new AbelianGroup( ccMt, ccNt, Integer(g_desc.cof) ); 
-
-   auto* mabgptr = 
-	&abelianGroups;
-   mabgptr->emplace(g_desc,mgptr); 
   }
- // clean up
- if (tempMat != nullptr) delete tempMat; 
+ abelianGroups.emplace(g_desc, mgptr);
  return mgptr;
 }
 
-// todo add an aDim and ensure request is with dimension bounds
 const MarkedAbelianGroup* CellularData::markedGroup( 
                             const GroupLocator &g_desc) const
 {
- unsigned long aDim = ( (tri4 != nullptr) ? 4 : 3 );
- unsigned long topDim = ( (g_desc.hcs==STD_BDRY_coord) || 
-   (g_desc.hcs==DUAL_BDRY_coord) || (g_desc.hcs==MIX_BDRY_coord) ) ?
-           aDim-1 : aDim; // the highest dimensional cell for this cell complex.
- std::map< GroupLocator, std::unique_ptr< MarkedAbelianGroup > >::const_iterator p;
- p = markedAbelianGroups.find(g_desc);
+ auto p = markedAbelianGroups.find(g_desc);
  if (p != markedAbelianGroups.end()) return p->second.get();
- // we know there's no group matching g_desc in markedAbelianGroups. 
- // so is the request out-of-bounds? 
-
- if (g_desc.dim > topDim) return nullptr;
- // chain complex of the form A -- ccN --> B -- ccM --> C, compute ccN and ccM
- const MatrixInt* ccN = integerChainComplex( 
-                          ChainComplexLocator( g_desc.dim+1, g_desc.hcs ) );
- const MatrixInt* ccM = integerChainComplex( 
-                          ChainComplexLocator( g_desc.dim, g_desc.hcs ) );
- const MatrixInt* tempMat(nullptr);
- if ( g_desc.dim == 0 ) 
-  {
-   tempMat = new MatrixInt( 0, cellCount( 
-                             ChainComplexLocator( 0, g_desc.hcs) ) );
-   ccM = tempMat;
-  }
- if ( g_desc.dim == topDim )
-  {
-   tempMat = new MatrixInt( cellCount( 
-                             ChainComplexLocator( topDim, g_desc.hcs ) ), 0 );
-   ccN = tempMat;
-  } 
- if ( (!ccN) || (!ccM) )
-  { // this coordinate system is not available for this triangulation
-   if (tempMat != nullptr) delete tempMat;
-   return nullptr;
-  }
- // let's construct the group, this will be it, eventually.
+ // chain complex of the form A -- ccN --> B -- ccM --> C
+ MatrixInt ccM, ccN;
+ if (! groupMatrices(g_desc, ccM, ccN)) return nullptr;
  MarkedAbelianGroup* mgptr(nullptr);
-
  if (g_desc.var == coVariant) // homology requested
   {
-   if (g_desc.cof == 0) mgptr = new MarkedAbelianGroup( *ccM, *ccN );
-    else mgptr = new MarkedAbelianGroup( *ccM, *ccN, 
-                        Integer(g_desc.cof) );
-
-   auto* mabgptr =  
- 	&markedAbelianGroups;
-   mabgptr->emplace(g_desc,mgptr); 
+   if (g_desc.cof == 0) mgptr = new MarkedAbelianGroup( ccM, ccN );
+    else mgptr = new MarkedAbelianGroup( ccM, ccN, Integer(g_desc.cof) );
   }
  else // cohomology requested
   { 
-   MatrixInt ccMt( ccN->columns(), ccN->rows() );
-   for (unsigned long i=0; i<ccMt.rows(); i++) 
-    for (unsigned long j=0; j<ccMt.columns(); j++)
-     ccMt(i,j) = (*ccN)(j,i);
-   MatrixInt ccNt( ccM->columns(), ccM->rows() );
-   for (unsigned long i=0; i<ccNt.rows(); i++) 
-    for (unsigned long j=0; j<ccNt.columns(); j++)
-     ccNt(i,j) = (*ccM)(j,i);
+   MatrixInt ccMt( transposed(ccN) ), ccNt( transposed(ccM) );
    if (g_desc.cof == 0) mgptr = new MarkedAbelianGroup( ccMt, ccNt );
     else mgptr = new MarkedAbelianGroup( ccMt, ccNt, 
         Integer(g_desc.cof) ); 
-
-   auto* mabgptr = 
-	&markedAbelianGroups;
-
-   mabgptr->emplace(g_desc,mgptr); 
   }
- // clean up
-
- if (tempMat != nullptr) delete tempMat; 
+ markedAbelianGroups.emplace(g_desc, mgptr);
  return mgptr;
 }
 
@@ -197,6 +109,44 @@ const HomMarkedAbelianGroup* CellularData::homGroup(
  std::map< HomLocator, std::unique_ptr< HomMarkedAbelianGroup > >::const_iterator p;
  p = homMarkedAbelianGroups.find(h_desc);
  if (p != homMarkedAbelianGroups.end()) return p->second.get();
+ // Maps into or out of a union of boundary components: these are blocks
+ // of the corresponding maps for the whole boundary, since the boundary
+ // chain complexes are direct sums over the components.
+ if ( h_desc.domain.sub_man != whole_manifold || h_desc.domain.component ||
+      h_desc.range.sub_man != whole_manifold || h_desc.range.component )
+  {
+   const MarkedAbelianGroup* dom = markedGroup( h_desc.domain );
+   const MarkedAbelianGroup* ran = markedGroup( h_desc.range );
+   if ( (!dom) || (!ran) ) return nullptr;
+   GroupLocator fd( h_desc.domain ), fr( h_desc.range );
+   fd.sub_man = whole_manifold; fd.component.reset();
+   fr.sub_man = whole_manifold; fr.component.reset();
+   const HomMarkedAbelianGroup* full = homGroup( HomLocator( fd, fr ) );
+   if (!full) return nullptr;
+   bool ok;
+   // The defining matrix maps the domain's chain group (dimension
+   // domain.dim) to the range's chain group (dimension range.dim).
+   auto rows = bdrySelection( h_desc.range, h_desc.range.dim, ok );
+   auto cols = bdrySelection( h_desc.domain, h_desc.domain.dim, ok );
+   const MatrixInt& D = full->definingMatrix();
+   MatrixInt sub( ran->ccRank(), dom->ccRank() );
+   unsigned long si = 0;
+   for (unsigned long i = 0; i < D.rows(); ++i)
+    {
+     if (rows && ! (*rows)[i]) continue;
+     unsigned long sj = 0;
+     for (unsigned long j = 0; j < D.columns(); ++j)
+      {
+       if (cols && ! (*cols)[j]) continue;
+       sub(si, sj) = D(i, j);
+       ++sj;
+      }
+     ++si;
+    }
+   auto* ans = new HomMarkedAbelianGroup( *dom, *ran, sub );
+   homMarkedAbelianGroups.emplace( h_desc, ans );
+   return ans;
+  }
  // there's no group matching g_desc in markedAbelianGroups, so we make one.
  unsigned long aDim = ( tri3 ? 3 : 4 ); // ambient dimension
  // out-of-bounds request
@@ -1097,8 +1047,8 @@ const HomGroupPresentation* CellularData::homGroupPresentation(
 unsigned long CellularData::components( submanifold_type ctype ) const
 {
  if (ctype == whole_manifold) return 1;
- if (ctype == standard_boundary) return stdBdryPi1Gen.size();
- if (ctype == ideal_boundary) return idBdryPi1Gen.size();
+ if (ctype == standard_boundary) return stdBdryCompRegina.size();
+ if (ctype == ideal_boundary) return idBdryCompRegina.size();
  return 0; // it will only get here if the input request is invalid.
 } 
 

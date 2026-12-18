@@ -92,11 +92,14 @@ void CellularData::ChainMapLocator::writeTextLong(std::ostream& out) const
 // groupLocator
 CellularData::GroupLocator::GroupLocator(
      unsigned long newDim, variance_type newVar,
-	 homology_coordinate_system useHcs, unsigned long useCof) :
- dim(newDim), var(newVar), hcs(useHcs), cof(useCof) {}
+	 homology_coordinate_system useHcs, unsigned long useCof,
+     submanifold_type subMan, std::optional<unsigned long> comp) :
+ dim(newDim), var(newVar), hcs(useHcs), cof(useCof), sub_man(subMan),
+ component(comp) {}
 
 CellularData::GroupLocator::GroupLocator(const GroupLocator &cloneMe) : 
- dim(cloneMe.dim), var(cloneMe.var), hcs(cloneMe.hcs), cof(cloneMe.cof) {}
+ dim(cloneMe.dim), var(cloneMe.var), hcs(cloneMe.hcs), cof(cloneMe.cof),
+ sub_man(cloneMe.sub_man), component(cloneMe.component) {}
 
 void CellularData::GroupLocator::writeTextShort(std::ostream& out) const
 {
@@ -108,7 +111,13 @@ if ( (hcs == MIX_coord) || (hcs == MIX_BDRY_coord) ||
      (hcs == MIX_REL_BDRY_coord) ) out<<"(mix)"; 
 out<<"H"<<( var==coVariant ? "_" : "^" )<<dim;
 if ( (hcs == STD_BDRY_coord) || (hcs == DUAL_BDRY_coord) || 
-     (hcs == MIX_BDRY_coord) ) out<<"(bM;"; else 
+     (hcs == MIX_BDRY_coord) ) {
+    out<<"(bM";
+    if (sub_man == standard_boundary) out<<"_std";
+    else if (sub_man == ideal_boundary) out<<"_ideal";
+    if (component) out<<"["<<*component<<"]";
+    out<<";";
+} else 
 if ( (hcs == STD_REL_BDRY_coord) || (hcs == DUAL_REL_BDRY_coord) || 
      (hcs == MIX_REL_BDRY_coord) ) out<<"(M,bM;";
 else out<<"(M;";
@@ -125,7 +134,13 @@ if ( (hcs == MIX_coord) || (hcs == MIX_BDRY_coord) ||
      (hcs == MIX_REL_BDRY_coord) ) out<<"(mix)"; 
 out<<"H"<<( var==coVariant ? "_" : "^" )<<dim;
 if ( (hcs == STD_BDRY_coord) || (hcs == DUAL_BDRY_coord) || 
-     (hcs == MIX_BDRY_coord) ) out<<"(bM;"; else 
+     (hcs == MIX_BDRY_coord) ) {
+    out<<"(bM";
+    if (sub_man == standard_boundary) out<<"_std";
+    else if (sub_man == ideal_boundary) out<<"_ideal";
+    if (component) out<<"["<<*component<<"]";
+    out<<";";
+} else 
 if ( (hcs == STD_REL_BDRY_coord) || (hcs == DUAL_REL_BDRY_coord) || 
      (hcs == MIX_REL_BDRY_coord) ) out<<"(M,bM;";
 else out<<"(M;";
@@ -134,8 +149,9 @@ if (cof == 0) out<<"Z)"; else out<<"Z_"<<cof<<")";
 
 std::strong_ordering CellularData::GroupLocator::operator<=>(
         const GroupLocator& rhs) const {
-    return std::tie(var, dim, cof, hcs) <=>
-        std::tie(rhs.var, rhs.dim, rhs.cof, rhs.hcs);
+    return std::tie(var, dim, cof, hcs, sub_man, component) <=>
+        std::tie(rhs.var, rhs.dim, rhs.cof, rhs.hcs, rhs.sub_man,
+            rhs.component);
 }
 
 // homLocator

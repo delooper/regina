@@ -4,6 +4,7 @@ SET ( FILES
   bilinearform.cpp
   torsionlinkingform.cpp
   cellulardata.cpp
+  cellulardatapi1.cpp
   covers.cpp
   groebner.cpp
   grouppresentation.cpp

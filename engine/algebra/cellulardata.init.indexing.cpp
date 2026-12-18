@@ -314,6 +314,7 @@ CellularData::CellularData(const Triangulation<4>& input):
     numDualCells, numMixCells, numStandardBdryCells, numNonIdealCells, 
     numIdealCells, numNonIdealBdryCells, numRelativeCells, numDualRelCells, 
     numMixRelCells, numMixBdryCells, numDualBdryCells );
+ buildBoundaryIndexing();
  buildExtraNormalData();     
  buildMaximalTree(); 
 
@@ -347,6 +348,7 @@ CellularData::CellularData(const Triangulation<3>& input):
     numDualCells, numMixCells, numStandardBdryCells, numNonIdealCells, 
     numIdealCells, numNonIdealBdryCells, numRelativeCells, numDualRelCells, 
     numMixRelCells, numMixBdryCells, numDualBdryCells );
+ buildBoundaryIndexing();
  buildExtraNormalData();     buildMaximalTree(); 
 
  // the 9 core chain complexes for genCC

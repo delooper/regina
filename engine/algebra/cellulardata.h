@@ -54,6 +54,7 @@
 #include <algorithm>
 #include <compare>
 #include <memory>
+#include <optional>
 #include <vector>
 
 namespace regina {
@@ -512,6 +513,27 @@ public:
  };
 
  /**
+  * Enum for specifying characteristic parts of the manifold.
+  *
+  * Used by GroupPresLocator and HomGroupPresLocator, and by GroupLocator
+  * to pick out boundary components in the boundary coordinate systems
+  * STD_BDRY_coord, DUAL_BDRY_coord and MIX_BDRY_coord.
+  */
+ enum submanifold_type { 
+  /**
+   * The entire manifold is specified. 
+   */
+  whole_manifold, 
+  /**
+   * The non-ideal part of the boundary is specified.
+   */
+  standard_boundary, 
+  /**
+   * The ideal part of the boundary is specified.
+   */
+  ideal_boundary };
+
+ /**
   * CellularData has several routines that require GroupLocator objects as 
   * arguments: unmarkedGroup, markedGroup, homGroup, bilinearForm. See 
   * CellularData::unmarkedGroup, CellularData::markedGroup, 
@@ -524,6 +546,23 @@ public:
     variance_type var;
     homology_coordinate_system hcs;	
     unsigned long cof;
+    /**
+     * For the boundary coordinate systems STD_BDRY_coord, DUAL_BDRY_coord
+     * and MIX_BDRY_coord only: which part of the boundary.  The default
+     * whole_manifold means the entire boundary (every component, real and
+     * ideal).  standard_boundary or ideal_boundary restricts to the
+     * components of that kind; see \a component.
+     */
+    submanifold_type sub_man;
+    /**
+     * Used together with \a sub_man (standard_boundary or ideal_boundary):
+     * if present, the index of a single boundary component among the
+     * components of that kind, numbered as in components(); if absent,
+     * all components of that kind.  Since the boundary chain complex is
+     * the direct sum of the chain complexes of its components, the groups
+     * and maps are computed from the corresponding blocks.
+     */
+    std::optional<unsigned long> component;
 
     /**
      *  Initialization constructor.
@@ -533,10 +572,20 @@ public:
      * @param useHcs - which CW complex do you want to use?
      * @param useCof - 0 for integer coefficients, non-zero number
      *   n for Z/nZ coefficients.
+     * @param subMan - for STD_BDRY_coord, DUAL_BDRY_coord and
+     *   MIX_BDRY_coord: whole_manifold (the default) for the entire
+     *   boundary, or standard_boundary / ideal_boundary for the boundary
+     *   components of that kind.  For any other coordinate system this
+     *   must be whole_manifold, or the requests return null.
+     * @param comp - with standard_boundary or ideal_boundary, the index
+     *   of one boundary component of that kind; leave it out for all of
+     *   them.  Requests return null if it is out of range, or if it is
+     *   given with whole_manifold.
      */
     GroupLocator(unsigned long newDim, variance_type newVar, 
             homology_coordinate_system useHcs, 
-            unsigned long useCof);
+            unsigned long useCof, submanifold_type subMan = whole_manifold,
+            std::optional<unsigned long> comp = std::nullopt);
     /**
      *  Copy constructor.
      *
@@ -658,22 +707,6 @@ public:
     void writeTextLong(std::ostream& out) const;
  };
 
- /**
-  * Enum for specifying characteristic parts of the manifold. 
-  */
- enum submanifold_type { 
-  /**
-   * The entire manifold is specified. 
-   */
-  whole_manifold, 
-  /**
-   * The non-ideal part of the boundary is specified.
-   */
-  standard_boundary, 
-  /**
-   * The ideal part of the boundary is specified.
-   */
-  ideal_boundary };
 
  /**
   * CellularData::groupPresentation requires a groupPresentationLocator as
@@ -1205,6 +1238,53 @@ private:
     *  group computations.  Called before buildMaximalTree()
     */
    void buildExtraNormalData();
+
+   /**
+    * Boundary components, in the order of Regina's own
+    * Triangulation::boundaryComponents(): for each one, whether it is
+    * ideal, and its rank among the boundary components of that kind
+    * (the index used by submanifold_type locators).
+    * stdBdryCompRegina[i] and idBdryCompRegina[i] go the other way.
+    * Built by buildBoundaryIndexing() in the constructor.
+    */
+   std::vector< std::pair< bool, unsigned long > > bdryCompKind;
+   std::vector< unsigned long > stdBdryCompRegina, idBdryCompRegina;
+   /**
+    * bcLabel[k][j] is Regina's index of the boundary component containing
+    * the cell bcIx[k][j]; icLabel[k][j] is the same for the ideal cell
+    * icIx[k][j] (the boundary component of its ideal vertex).
+    */
+   std::vector< std::vector< unsigned long > > bcLabel, icLabel;
+   /**
+    * Fills bdryCompKind, stdBdryCompRegina, idBdryCompRegina, bcLabel and
+    * icLabel, in one pass over the boundary cells.
+    */
+   void buildBoundaryIndexing();
+   template <int n>
+   void buildBoundaryIndexing(const Triangulation<n>& tri);
+   /**
+    * Regina's index of the boundary component containing the given cell
+    * of STD_BDRY_coord, DUAL_BDRY_coord or MIX_BDRY_coord.
+    */
+   unsigned long bdryCellLabel(homology_coordinate_system hcs,
+       unsigned long dim, unsigned long idx) const;
+   /**
+    * For a GroupLocator that selects some boundary components: which of
+    * the cells of dimension dim are kept.  Returns no value if the
+    * locator selects the whole complex; sets ok to false if the request
+    * is invalid (a component out of range, or a selection in a
+    * coordinate system that is not a boundary one).
+    */
+   std::optional< std::vector< bool > > bdrySelection(
+       const GroupLocator& g, unsigned long dim, bool& ok) const;
+   /**
+    * The boundary matrices A -- N --> B -- M --> C of the chain complex
+    * for g (before transposing for cohomology), restricted to the
+    * selected boundary components.  Returns false if the request is
+    * invalid or the coordinate system is unavailable.
+    */
+   bool groupMatrices(const GroupLocator& g, MatrixInt& M,
+       MatrixInt& N) const;
 
    /**
     * Internal routine to construct the fundamental group presentation for the 
@@ -1853,7 +1933,11 @@ inline CellularData::CellularData(const CellularData& g) :
         smbCM(detail::cloneVector(g.smbCM)),
         dmbCM(detail::cloneVector(g.dmbCM)),
         srmCM(detail::cloneVector(g.srmCM)),
-        drmCM(detail::cloneVector(g.drmCM)) {
+        drmCM(detail::cloneVector(g.drmCM)),
+        bdryCompKind(g.bdryCompKind),
+        stdBdryCompRegina(g.stdBdryCompRegina),
+        idBdryCompRegina(g.idBdryCompRegina),
+        bcLabel(g.bcLabel), icLabel(g.icLabel) {
     std::copy(g.numStandardCells, g.numStandardCells + 5, numStandardCells);
     std::copy(g.numDualCells, g.numDualCells + 5, numDualCells);
     std::copy(g.numMixCells, g.numMixCells + 5, numMixCells);
