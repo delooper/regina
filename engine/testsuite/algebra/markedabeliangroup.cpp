@@ -195,3 +195,89 @@ TEST_F(MarkedAbelianGroupTest, kleinBottle) {
     EXPECT_EQ(m(0, 0), 1);
     EXPECT_EQ(m(1, 0), 0);
 }
+
+TEST_F(MarkedAbelianGroupTest, zeroM) {
+    // When M has rank 0, the constructors, snfRep() and asBoundary() skip
+    // multiplying by MRi_ (which is then the identity).  Compare each group
+    // with the same group built so that M has rank 1, which takes the
+    // general code path.
+    //
+    // N is the injective boundary map Z^4 -> Z^6 from the kleinBottle test,
+    // so with M = 0 the group is Z^6 / im(N) = 2 Z + Z_2.
+    MatrixInt n({{1,0,0,1}, {-1,0,0,1}, {1,1,0,0},
+            {0,1,-1,0}, {0,-1,-1,0}, {0,0,1,1}});
+
+    // The rank 1 version has an extra chain coordinate (number 6), which
+    // M sends to a generator of the target and N never reaches.
+    MatrixInt m1(1, 7);
+    m1(0, 6) = 1;
+    MatrixInt n1(7, 4);
+    for (size_t i = 0; i < 6; ++i)
+        for (size_t j = 0; j < 4; ++j)
+            n1(i, j) = n(i, j);
+    auto extend = [](const VectorInt& v) {
+        VectorInt ans(7);
+        for (size_t i = 0; i < 6; ++i)
+            ans[i] = v[i];
+        return ans;
+    };
+
+    // All chains with entries in {-1, 0, 1}, and their doubles.
+    std::vector<VectorInt> chains;
+    for (int code = 0; code < 729; ++code) {
+        VectorInt v(6);
+        for (int i = 0, c = code; i < 6; ++i, c /= 3)
+            v[i] = (c % 3) - 1;
+        chains.push_back(v);
+        chains.push_back(v * Integer(2));
+    }
+
+    for (const Integer& p : { Integer(0), Integer(2), Integer(3) }) {
+        SCOPED_TRACE_REGINA(p);
+
+        MarkedAbelianGroup g0 = (p == 0 ?
+            MarkedAbelianGroup(MatrixInt(2, 6), n) :
+            MarkedAbelianGroup(MatrixInt(2, 6), n, p));
+        MarkedAbelianGroup g1 = (p == 0 ?
+            MarkedAbelianGroup(m1, n1) :
+            MarkedAbelianGroup(m1, n1, p));
+
+        EXPECT_EQ(g0.unmarked(), g1.unmarked());
+        if (p == 0)
+            EXPECT_EQ(g0.unmarked().str(), "2 Z + Z_2");
+        else if (p == 2)
+            EXPECT_EQ(g0.unmarked().str(), "3 Z_2");
+        else
+            EXPECT_EQ(g0.unmarked().str(), "2 Z_3");
+
+        // Both groups must agree on which chains are boundaries.
+        for (const VectorInt& v : chains) {
+            EXPECT_TRUE(g0.isCycle(v));
+            EXPECT_EQ(g0.isBoundary(v), g1.isBoundary(extend(v)));
+        }
+
+        // The columns of N are boundaries.
+        for (size_t j = 0; j < 4; ++j) {
+            VectorInt col(6);
+            for (size_t i = 0; i < 6; ++i)
+                col[i] = n(i, j);
+            EXPECT_TRUE(g0.snfRep(col).isZero());
+        }
+
+        // The SNF generators map back to themselves.
+        for (size_t i = 0; i < g0.snfRank(); ++i)
+            EXPECT_EQ(g0.snfRep(g0.ccRep(i)), VectorInt::unit(g0.snfRank(), i));
+
+        if (p == 0) {
+            // asBoundary() gives a chain whose boundary is the input.
+            for (int code = 0; code < 81; ++code) {
+                VectorInt x(4);
+                for (int i = 0, c = code; i < 4; ++i, c /= 3)
+                    x[i] = (c % 3) - 1;
+                VectorInt b = n * x;
+                EXPECT_EQ(n * g0.asBoundary(b), b);
+                EXPECT_EQ(n1 * g1.asBoundary(extend(b)), extend(b));
+            }
+        }
+    }
+}

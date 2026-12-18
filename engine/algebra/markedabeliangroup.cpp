@@ -250,12 +250,24 @@ MarkedAbelianGroup::MarkedAbelianGroup(MatrixInt tmpM, MatrixInt tmpN) :
     }
 
     // construct the internal presentation matrix.
-    MatrixInt prod = MRi_ * N_;
-    MatrixInt pres(N_.rows()-rankM_, N_.columns());
+    //
+    // If M has rank 0 then M is the zero matrix, the Smith normal form
+    // algorithm performs no row or column operations on it, and so MRi_ is
+    // the identity.  The presentation matrix is then N itself, and we skip
+    // the product MRi_ * N_, which costs N_.rows()^2 * N_.columns()
+    // operations.  This is the case for GroupPresentation::
+    // markedAbelianisation(), where N can be large.
+    MatrixInt pres;
+    if (rankM_ == 0) {
+        pres = N_;
+    } else {
+        MatrixInt prod = MRi_ * N_;
+        pres = MatrixInt(N_.rows()-rankM_, N_.columns());
 
-    for (size_t i=0;i<pres.rows();i++)
-        for (size_t j=0;j<pres.columns();j++)
-            pres(i,j) = prod(i+rankM_,j);
+        for (size_t i=0;i<pres.rows();i++)
+            for (size_t j=0;j<pres.columns();j++)
+                pres(i,j) = prod(i+rankM_,j);
+    }
 
     // put the presentation matrix in Smith normal form, and
     // build the list of invariant factors and their row indexes
@@ -327,9 +339,12 @@ MarkedAbelianGroup::MarkedAbelianGroup(MatrixInt tmpM, MatrixInt tmpN,
 
     // okay, lets get a presentation matrix for H_*(M;Z) \otimes Z_p
     // starting by computing the trunc[MRi_*N] matrix and padding with
-    // a diagonal p matrix
+    // a diagonal p matrix.
+    //
+    // If M has rank 0 then MRi_ is the identity (see the comments in the
+    // other constructor), and so we skip the product.
 
-    MatrixInt MRi_N = MRi_ * N_;
+    MatrixInt MRi_N = (rankM_ == 0 ? MatrixInt(N_) : MRi_ * N_);
 
     // hmm, if we're using p == 0 coefficients, lets keep it simple
     if (coeff_ > 0) {
@@ -693,7 +708,9 @@ Vector<Integer> MarkedAbelianGroup::snfRep(const Vector<Integer>& element)
 
     // this holds MRi_ * element which we will use to check first if
     // element is in the kernel, and then to construct its SNF rep.
-    Vector<Integer> temp = MRi_ * element;
+    // If M has rank 0 then MRi_ is the identity, so we skip the product.
+    Vector<Integer> temp = (rankM_ == 0 ? Vector<Integer>(element) :
+        MRi_ * element);
 
     // make judgement on if in kernel.
     // needs to be tweaked for mod p coefficients.
@@ -814,7 +831,9 @@ Vector<Integer> MarkedAbelianGroup::asBoundary(const Vector<Integer>& input)
         throw InvalidArgument("The argument to asBoundary() "
             "is not a cycle");
     // okay, it's a cycle so lets determine whether or not it is a boundary.
-    Vector<Integer> temp = MRi_ * input;
+    // If M has rank 0 then MRi_ is the identity, so we skip the product.
+    Vector<Integer> temp = (rankM_ == 0 ? Vector<Integer>(input) :
+        MRi_ * input);
     for (size_t i=0; i<TORVec_.size(); i++)
         if (temp[rankM_ - TORVec_.size() + i] % coeff_ != 0)
             throw InvalidArgument("The argument to asBoundary() "
