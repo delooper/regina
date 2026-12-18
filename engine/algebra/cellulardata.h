@@ -52,6 +52,7 @@
 #include "maths/perm.h"
 
 #include <algorithm>
+#include <compare>
 #include <memory>
 #include <vector>
 
@@ -462,9 +463,11 @@ public:
      */
     ChainComplexLocator(const ChainComplexLocator &cloneMe);
 
-    bool operator<(const ChainComplexLocator &rhs) const;
-    bool operator==(const ChainComplexLocator &rhs) const;
-    bool operator!=(const ChainComplexLocator &rhs) const;
+    /**
+     * Locators are totally ordered, so that they can be used as keys.
+     */
+    std::strong_ordering operator<=>(const ChainComplexLocator& rhs) const;
+    bool operator==(const ChainComplexLocator& rhs) const = default;
     /**
      * Returns true if chain complex is of a boundary type. 
      */
@@ -498,9 +501,11 @@ public:
      */
     ChainMapLocator(const ChainMapLocator &cloneMe);
 
-    bool operator<(const ChainMapLocator &rhs) const;
-    bool operator==(const ChainMapLocator &rhs) const;
-    bool operator!=(const ChainMapLocator &rhs) const;
+    /**
+     * Locators are totally ordered, so that they can be used as keys.
+     */
+    std::strong_ordering operator<=>(const ChainMapLocator& rhs) const;
+    bool operator==(const ChainMapLocator& rhs) const = default;
        
     void writeTextShort(std::ostream& out) const;
     void writeTextLong(std::ostream& out) const;
@@ -539,9 +544,11 @@ public:
      */
     GroupLocator(const GroupLocator &cloneMe);
 
-    bool operator<(const GroupLocator &rhs) const;
-    bool operator==(const GroupLocator &rhs) const;
-    bool operator!=(const GroupLocator &rhs) const;
+    /**
+     * Locators are totally ordered, so that they can be used as keys.
+     */
+    std::strong_ordering operator<=>(const GroupLocator& rhs) const;
+    bool operator==(const GroupLocator& rhs) const = default;
        
     void writeTextShort(std::ostream& out) const;
     void writeTextLong(std::ostream& out) const;
@@ -568,9 +575,11 @@ public:
      */
     HomLocator(const HomLocator &cloneMe);
 
-    bool operator<(const HomLocator &rhs) const;
-    bool operator==(const HomLocator &rhs) const;
-    bool operator!=(const HomLocator &rhs) const;
+    /**
+     * Locators are totally ordered, so that they can be used as keys.
+     */
+    std::strong_ordering operator<=>(const HomLocator& rhs) const;
+    bool operator==(const HomLocator& rhs) const = default;
 
     void writeTextShort(std::ostream& out) const;
     void writeTextLong(std::ostream& out) const;
@@ -639,9 +648,11 @@ public:
      */
     FormLocator(const FormLocator &cloneMe);
 
-    bool operator<(const FormLocator &rhs) const;
-    bool operator==(const FormLocator &rhs) const;
-    bool operator!=(const FormLocator &rhs) const;
+    /**
+     * Locators are totally ordered, so that they can be used as keys.
+     */
+    std::strong_ordering operator<=>(const FormLocator& rhs) const;
+    bool operator==(const FormLocator& rhs) const = default;
 
     void writeTextShort(std::ostream& out) const;
     void writeTextLong(std::ostream& out) const;
@@ -686,9 +697,11 @@ public:
     */
    GroupPresLocator( const GroupPresLocator &cloneMe );
    
-   bool operator<(const GroupPresLocator &rhs) const;
-   bool operator==(const GroupPresLocator &rhs) const;
-   bool operator!=(const GroupPresLocator &rhs) const;
+   /**
+    * Locators are totally ordered, so that they can be used as keys.
+    */
+   std::strong_ordering operator<=>(const GroupPresLocator& rhs) const;
+   bool operator==(const GroupPresLocator& rhs) const = default;
 
    void writeTextShort(std::ostream& out) const;
    void writeTextLong(std::ostream& out) const;
@@ -717,9 +730,11 @@ public:
     */
    HomGroupPresLocator( const HomGroupPresLocator &cloneMe );
    
-   bool operator<(const HomGroupPresLocator &rhs) const;
-   bool operator==(const HomGroupPresLocator &rhs) const;
-   bool operator!=(const HomGroupPresLocator &rhs) const;
+   /**
+    * Locators are totally ordered, so that they can be used as keys.
+    */
+   std::strong_ordering operator<=>(const HomGroupPresLocator& rhs) const;
+   bool operator==(const HomGroupPresLocator& rhs) const = default;
 
    void writeTextShort(std::ostream& out) const;
    void writeTextLong(std::ostream& out) const;

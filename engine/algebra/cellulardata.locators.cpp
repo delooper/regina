@@ -28,6 +28,7 @@
  **************************************************************************/
 
 #include "algebra/cellulardata.h"
+#include <tuple>
 
 namespace regina {
 
@@ -40,28 +41,12 @@ CellularData::ChainComplexLocator::ChainComplexLocator(const
     ChainComplexLocator &cloneMe)
 { dim = cloneMe.dim; hcs = cloneMe.hcs; }
 
-bool CellularData::ChainComplexLocator::operator<(const 
-    ChainComplexLocator &rhs) const
-{
- if (dim < rhs.dim) return true;
- if (dim > rhs.dim) return false; 
- if (hcs < rhs.hcs) return true;
- if (hcs > rhs.hcs) return false; 
- return false; 
+std::strong_ordering CellularData::ChainComplexLocator::operator<=>(
+        const ChainComplexLocator& rhs) const {
+    return std::tie(dim, hcs) <=>
+        std::tie(rhs.dim, rhs.hcs);
 }
 
-bool CellularData::ChainComplexLocator::operator==(const 
-    ChainComplexLocator &rhs) const
-{
- return ( (dim == rhs.dim) && (hcs == rhs.hcs) ); 
-}
-
-bool CellularData::ChainComplexLocator::operator!=(const 
-    ChainComplexLocator &rhs) const
-{
- return ( (dim != rhs.dim) || (hcs != rhs.hcs) );
-}
- 
 void CellularData::ChainComplexLocator::writeTextShort(std::ostream& out) const
 {
  if (hcs == STD_coord) out<<"Simplicial ";
@@ -90,23 +75,12 @@ CellularData::ChainMapLocator::ChainMapLocator(
     const ChainMapLocator &cloneMe) :
  domain(cloneMe.domain), range(cloneMe.range) {}
 
-bool CellularData::ChainMapLocator::operator<(const ChainMapLocator &rhs) const
-{
- if (domain < rhs.domain) return true;
- if (domain != rhs.domain) return false; 
- if (range < rhs.range) return true;
- if (range != rhs.range) return false; 
- return false; 
+std::strong_ordering CellularData::ChainMapLocator::operator<=>(
+        const ChainMapLocator& rhs) const {
+    return std::tie(domain, range) <=>
+        std::tie(rhs.domain, rhs.range);
 }
 
-bool CellularData::ChainMapLocator::operator==(
-    const ChainMapLocator &rhs) const
-{ return ( (domain==rhs.domain) && (range==rhs.range) ); }
-
-bool CellularData::ChainMapLocator::operator!=(
-    const ChainMapLocator &rhs) const
-{ return ( (domain!=rhs.domain) || (range!=rhs.range) ); }
-    
 void CellularData::ChainMapLocator::writeTextShort(std::ostream& out) const
 { //TODO
 }
@@ -158,26 +132,11 @@ else out<<"(M;";
 if (cof == 0) out<<"Z)"; else out<<"Z_"<<cof<<")";
 }
 
-bool CellularData::GroupLocator::operator<(const GroupLocator &rhs) const
-{
-if (var < rhs.var) return true;
- if (var > rhs.var) return false;
-if (dim < rhs.dim) return true;
- if (dim > rhs.dim) return false;
-if (cof < rhs.cof) return true;
- if (cof > rhs.cof) return false;
-if (hcs < rhs.hcs) return true;
- if (hcs > rhs.hcs) return false;
-return false;
+std::strong_ordering CellularData::GroupLocator::operator<=>(
+        const GroupLocator& rhs) const {
+    return std::tie(var, dim, cof, hcs) <=>
+        std::tie(rhs.var, rhs.dim, rhs.cof, rhs.hcs);
 }
-
-bool CellularData::GroupLocator::operator==(const GroupLocator &rhs) const
-{ return ( (var==rhs.var) && (dim == rhs.dim) && 
-           (cof == rhs.cof) && (hcs == rhs.hcs) ); }
-
-bool CellularData::GroupLocator::operator!=(const GroupLocator &rhs) const
-{ return ( (var!=rhs.var) || (dim != rhs.dim) || 
-         (cof != rhs.cof) || (hcs != rhs.hcs) ); }
 
 // homLocator
 CellularData::HomLocator::HomLocator(
@@ -195,40 +154,18 @@ void CellularData::HomLocator::writeTextLong(std::ostream& out) const
 { out<<"map["; domain.writeTextShort(out); out<<"-->";
   range.writeTextShort(out); out<<"]"; }
 
-bool CellularData::HomLocator::operator<(const HomLocator &rhs) const
-{
-if ( domain < rhs.domain ) return true;
- if ( rhs.domain < domain ) return false; 
-if ( range < rhs.range ) return true;
- if ( rhs.range < range ) return false;
-return false;
+std::strong_ordering CellularData::HomLocator::operator<=>(
+        const HomLocator& rhs) const {
+    return std::tie(domain, range) <=>
+        std::tie(rhs.domain, rhs.range);
 }
-
-bool CellularData::HomLocator::operator==(const HomLocator &rhs) const
-{ return ( (domain==rhs.domain) && (range == rhs.range) ); }
-
-bool CellularData::HomLocator::operator!=(const HomLocator &rhs) const
-{ return ( (domain!=rhs.domain) || (range != rhs.range) ); }
 
 // formLocator
-bool CellularData::FormLocator::operator<(const FormLocator &rhs) const
-{
-if ( ft < rhs.ft ) return true;
- if ( rhs.ft < ft ) return false;
-if ( ldomain < rhs.ldomain ) return true;
- if ( rhs.ldomain < ldomain ) return false; 
-if ( rdomain < rhs.rdomain ) return true;
- if ( rhs.rdomain < rdomain ) return false;
-return false;
+std::strong_ordering CellularData::FormLocator::operator<=>(
+        const FormLocator& rhs) const {
+    return std::tie(ft, ldomain, rdomain) <=>
+        std::tie(rhs.ft, rhs.ldomain, rhs.rdomain);
 }
-
-bool CellularData::FormLocator::operator==(const FormLocator &rhs) const
-{ return ( (ft == rhs.ft) && (ldomain==rhs.ldomain) && 
-           (rdomain == rhs.rdomain) ); }
-
-bool CellularData::FormLocator::operator!=(const FormLocator &rhs) const
-{ return ( (ft != rhs.ft) || (ldomain!=rhs.ldomain) || 
-           (rdomain != rhs.rdomain) ); }
 
 CellularData::FormLocator::FormLocator( 
  form_type FT, const GroupLocator &newLdomain, const GroupLocator &newRdomain) :
@@ -252,28 +189,11 @@ CellularData::GroupPresLocator::GroupPresLocator(
      const GroupPresLocator &cloneMe ) :
  sub_man( cloneMe.sub_man ), component_index( cloneMe.component_index ) {}
 
-bool CellularData::GroupPresLocator::operator<(
-     const GroupPresLocator &rhs) const
- { if ( sub_man < rhs.sub_man ) return true;                 
-   if ( sub_man > rhs.sub_man ) return false;
-   if ( component_index < rhs.component_index ) return true; 
-   if ( component_index > rhs.component_index ) return false;
-   return false;
- }
-
-bool CellularData::GroupPresLocator::operator==(
-     const GroupPresLocator &rhs) const
- { if ( (sub_man == rhs.sub_man) && 
-        (component_index == rhs.component_index) ) return true;
-    else return false;
- }
-
-bool CellularData::GroupPresLocator::operator!=(
-     const GroupPresLocator &rhs) const
- { if ( (sub_man != rhs.sub_man) || 
-        (component_index != rhs.component_index) ) return true;
-    else return false;
- }
+std::strong_ordering CellularData::GroupPresLocator::operator<=>(
+        const GroupPresLocator& rhs) const {
+    return std::tie(sub_man, component_index) <=>
+        std::tie(rhs.sub_man, rhs.component_index);
+}
 
 void CellularData::GroupPresLocator::writeTextShort(std::ostream& out) const
 {
@@ -298,28 +218,11 @@ CellularData::HomGroupPresLocator::HomGroupPresLocator(
  inclusion_sub_man( cloneMe.inclusion_sub_man ), 
  subman_component_index( cloneMe.subman_component_index ) {}
 
-bool CellularData::HomGroupPresLocator::operator<(
-     const HomGroupPresLocator &rhs) const
- { if ( inclusion_sub_man < rhs.inclusion_sub_man ) return true; 
-   if ( inclusion_sub_man > rhs.inclusion_sub_man ) return false;
-   if ( subman_component_index < rhs.subman_component_index ) return true; 
-   if ( subman_component_index > rhs.subman_component_index ) return false;
-   return false;
- }
-
-bool CellularData::HomGroupPresLocator::operator==(
- const HomGroupPresLocator &rhs) const
- { if ( (inclusion_sub_man == rhs.inclusion_sub_man) && 
-        (subman_component_index == rhs.subman_component_index) ) 
-   return true; else return false;
- }
-
-bool CellularData::HomGroupPresLocator::operator!=(
-     const HomGroupPresLocator &rhs) const
- { if ( (inclusion_sub_man != rhs.inclusion_sub_man) || 
-        (subman_component_index != rhs.subman_component_index) ) 
-   return true; else return false;
- }
+std::strong_ordering CellularData::HomGroupPresLocator::operator<=>(
+        const HomGroupPresLocator& rhs) const {
+    return std::tie(inclusion_sub_man, subman_component_index) <=>
+        std::tie(rhs.inclusion_sub_man, rhs.subman_component_index);
+}
 
 void CellularData::HomGroupPresLocator::writeTextShort(std::ostream& out) const
 {
