@@ -94,8 +94,6 @@ void addTorsionLinkingForm(pybind11::module_& m) {
             &TorsionLinkingForm::satisfiesKKTwoTorsion,
             rdoc::satisfiesKKTwoTorsion)
         .def("reverse", &TorsionLinkingForm::reverse, rdoc::reverse)
-        .def_readonly_static("maxSigmaExponent",
-            &TorsionLinkingForm::maxSigmaExponent)
     ;
     regina::python::add_output_rich(c);
     regina::python::add_eq_operators(c, rdoc::__eq);

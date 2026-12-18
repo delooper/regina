@@ -28,7 +28,12 @@
  *                                                                        *
  **************************************************************************/
 
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <numbers>
 #include <map>
+#include <random>
 #include <set>
 #include <sstream>
 #include "algebra/torsionlinkingform.h"
@@ -43,7 +48,6 @@ using regina::LargeInteger;
 using regina::Matrix;
 using regina::Rational;
 using regina::TorsionLinkingForm;
-using regina::UnsolvedCase;
 
 namespace {
     /**
@@ -223,14 +227,281 @@ TEST(TorsionLinkingFormTest, invalid) {
     EXPECT_NO_THROW({ form({ 3, 3 }, {{ 0, 1 }, { 4, 0 }}, 3); });
 }
 
-TEST(TorsionLinkingFormTest, sigmaLimit) {
-    long big = 1L << (TorsionLinkingForm::maxSigmaExponent + 1);
-    TorsionLinkingForm f = cyclic(1, big);
-    EXPECT_THROW({ f.sigmaVector(); }, UnsolvedCase);
-    // Everything that does not need sigma still works.
-    EXPECT_TRUE(f.isNonsingular());
-    EXPECT_FALSE(f.satisfiesKKTwoTorsion());
-    EXPECT_FALSE(f.isSplit()); // the rank is odd, so sigma is not needed
+namespace {
+    /**
+     * The previous, enumerative sigma algorithm, kept as an independent
+     * check: tally x^T A x mod 2^m over all x in G_2, then read off each
+     * Gauss sum's angle exactly in Z[zeta_(2^M)].  Here e lists the
+     * exponents of the generators (sorted), and A = 2^m f, reduced
+     * mod 2^m, with m = e.back().
+     */
+    std::vector<LargeInteger> enumeratedSigma(
+            const std::vector<unsigned long>& e,
+            const std::vector<uint64_t>& Amat) {
+        const size_t r = e.size();
+        const unsigned long m = e.back();
+        const uint64_t mod = uint64_t(1) << m;
+        const uint64_t mask = mod - 1;
+        const std::vector<uint64_t>& A = Amat;
+        std::vector<uint64_t> count(mod, 0);
+        std::vector<uint64_t> x(r, 0);
+        std::vector<uint64_t> Ax(r, 0); // A x, mod 2^m
+        uint64_t q = 0; // x^T A x, mod 2^m
+        while (true) {
+            ++count[q & mask];
+            // Step x like an odometer, updating q and Ax incrementally.
+            size_t j = 0;
+            for ( ; j < r; ++j) {
+                if (x[j] + 1 < (uint64_t(1) << e[j])) {
+                    // x -> x + e_j
+                    q += 2 * Ax[j] + A[j * r + j];
+                    for (size_t i = 0; i < r; ++i)
+                        Ax[i] += A[i * r + j];
+                    ++x[j];
+                    break;
+                }
+                // x -> x - c e_j, where c = x[j]
+                uint64_t c = x[j];
+                q += c * c * A[j * r + j] - 2 * c * Ax[j];
+                for (size_t i = 0; i < r; ++i)
+                    Ax[i] -= c * A[i * r + j];
+                x[j] = 0;
+            }
+            if (j == r)
+                break;
+        }
+
+        // Kawauchi-Kojima sum over G_2 / G_2^k; we sum over all of G_2.
+        // The map x0 -> 2^(k-1) f(x0,x0) is a homomorphism on G_2^k, equal to
+        // f~^k(c_k, [x0]) for the characteristic element c_k.  So our sum is
+        // |G_2^k| times theirs if c_k = 0, and exactly 0 if c_k != 0.
+        //
+        // We work in Z[zeta] with zeta = exp(2 pi i / 2^M), M = max(m, 3), with
+        // basis 1, zeta, ..., zeta^(H-1) where H = 2^(M-1) (since zeta^H = -1).
+        const unsigned long M = std::max<unsigned long>(m, 3);
+        const uint64_t full = uint64_t(1) << M;
+        const uint64_t H = full / 2;
+        const uint64_t scale = uint64_t(1) << (M - m);
+        std::vector<LargeInteger> ans;
+        std::vector<int64_t> sum(H), rot(H);
+        for (unsigned long k = 1; k <= m; ++k) {
+            std::fill(sum.begin(), sum.end(), 0);
+            for (uint64_t v = 0; v < mod; ++v) {
+                if (! count[v])
+                    continue;
+                uint64_t exp = ((v << (k - 1)) * scale) & (full - 1);
+                if (exp < H)
+                    sum[exp] += static_cast<int64_t>(count[v]);
+                else
+                    sum[exp - H] -= static_cast<int64_t>(count[v]);
+            }
+            if (std::all_of(sum.begin(), sum.end(),
+                    [](int64_t c) { return c == 0; })) {
+                ans.push_back(LargeInteger::infinity);
+                continue;
+            }
+            // The sum is |S| zeta_8^sigma for a unique sigma mod 8 (Corollary
+            // 2.1).  Find the s for which S zeta_8^-s is real and positive.
+            // Reality is tested exactly: in our basis, conj(zeta^j) =
+            // -zeta^(H-j) for 0 < j < H.  The sign of the resulting real number
+            // is then read off numerically; its absolute value is at least 1,
+            // whereas the rounding error is many orders of magnitude smaller.
+            bool found = false;
+            for (unsigned s = 0; s < 8 && ! found; ++s) {
+                uint64_t shift = (full - s * (full / 8)) & (full - 1);
+                std::fill(rot.begin(), rot.end(), 0);
+                for (uint64_t j = 0; j < H; ++j) {
+                    uint64_t t = (j + shift) & (full - 1);
+                    if (t < H)
+                        rot[t] += sum[j];
+                    else
+                        rot[t - H] -= sum[j];
+                }
+                bool real = true;
+                for (uint64_t j = 1; j < H && real; ++j)
+                    if (rot[j] != -rot[H - j])
+                        real = false;
+                if (! real)
+                    continue;
+                long double val = rot[0];
+                for (uint64_t j = 1; j < H; ++j)
+                    val += rot[j] * std::cos(std::numbers::pi_v<long double> *
+                        j / H);
+                if (val > 0) {
+                    ans.push_back(LargeInteger(long(s)));
+                    found = true;
+                }
+            }
+            if (! found)
+                throw regina::ImpossibleScenario("TorsionLinkingForm: a non-zero Gauss "
+                    "sum is not a positive multiple of an 8th root of unity");
+        }
+        return ans;
+    }
+
+    /**
+     * Builds the form on Z_(2^e[0]) + ... with Gram matrix A / 2^m.
+     */
+    TorsionLinkingForm twoForm(const std::vector<unsigned long>& e,
+            const std::vector<uint64_t>& A) {
+        size_t r = e.size();
+        unsigned long m = e.back();
+        std::vector<Integer> orders;
+        for (unsigned long a : e) {
+            Integer o = 2;
+            o.raiseToPower(a);
+            orders.push_back(o);
+        }
+        Integer pm = 2;
+        pm.raiseToPower(m);
+        Matrix<Rational> gram(r, r);
+        for (size_t i = 0; i < r; ++i)
+            for (size_t j = 0; j < r; ++j)
+                gram(i, j) = Rational(Integer(A[i * r + j])) / Rational(pm);
+        return TorsionLinkingForm(std::move(orders), std::move(gram));
+    }
+}
+
+TEST(TorsionLinkingFormTest, sigmaAgainstEnumeration) {
+    // Random forms on small 2-groups: the block splitting must agree with
+    // the old enumerative algorithm.  Random entries give rank-1, E_0 and
+    // E_1 blocks in roughly equal measure.
+    std::mt19937 rng(20261218);
+    size_t tested = 0, attempts = 0;
+    while (tested < 1500 && attempts < 100000) {
+        ++attempts;
+        size_t r = 1 + rng() % 4;
+        std::vector<unsigned long> e(r);
+        unsigned long total = 0;
+        for (auto& a : e) {
+            a = 1 + rng() % 6;
+            total += a;
+        }
+        if (total > 12)
+            continue;
+        std::sort(e.begin(), e.end());
+        unsigned long m = e.back();
+        std::vector<uint64_t> A(r * r);
+        for (size_t i = 0; i < r; ++i)
+            for (size_t j = i; j < r; ++j) {
+                // f(e_i, e_j) has order dividing 2^min(e_i, e_j).
+                uint64_t step = uint64_t(1) << (m - std::min(e[i], e[j]));
+                A[i * r + j] = A[j * r + i] =
+                    (rng() % (uint64_t(1) << std::min(e[i], e[j]))) * step;
+            }
+        TorsionLinkingForm f = twoForm(e, A);
+        if (! f.isNonsingular())
+            continue;
+        ++tested;
+        EXPECT_EQ(f.sigmaVector(), enumeratedSigma(e, A)) << f.str();
+    }
+    EXPECT_EQ(tested, 1500);
+}
+
+TEST(TorsionLinkingFormTest, sigmaLargeExponents) {
+    // Far beyond what enumeration could reach.  From the Gauss sums
+    // G(u; 2^b): <u/2^a> has sigma_k = u mod 8 when a - k is even and
+    // 1 or 7 (u = 1 or 3 mod 4) when a - k is odd, for k < a, and
+    // sigma_a = infinity.
+    const unsigned long a = 70;
+    Integer pa = 2;
+    pa.raiseToPower(a);
+    for (long u : { 1, 3, 5, 7 }) {
+        SCOPED_TRACE_NUMERIC(u);
+        Matrix<Rational> g(1, 1);
+        g(0, 0) = Rational(Integer(u)) / Rational(pa);
+        TorsionLinkingForm f({ pa }, std::move(g));
+        const auto& s = f.sigmaVector();
+        ASSERT_EQ(s.size(), a);
+        for (unsigned long k = 1; k < a; ++k) {
+            long expect = ((a - k) % 2 == 0) ? u : (u % 4 == 1 ? 1 : 7);
+            EXPECT_EQ(s[k - 1], expect);
+        }
+        EXPECT_TRUE(s[a - 1].isInfinite());
+    }
+
+    // A large form in a scrambled basis: sigma must not depend on the
+    // basis, must add over orthogonal sums, and must negate under reversal.
+    // Start with <1/2^60> + <3/2^40> + E_1(2^50) + E_0(2^50) on
+    // generators e_0, ..., e_5, and apply a random unitriangular change of
+    // basis that preserves the orders.
+    std::vector<unsigned long> e = { 40, 50, 50, 50, 50, 60 };
+    size_t r = e.size();
+    std::vector<std::vector<Integer>> num(r, std::vector<Integer>(r));
+    // Numerators over 2^60.
+    auto over = [](unsigned long a) {
+        Integer x = 2;
+        x.raiseToPower(60 - a);
+        return x;
+    };
+    num[0][0] = Integer(3) * over(40);
+    num[1][1] = Integer(2) * over(50); num[1][2] = num[2][1] = over(50);
+    num[2][2] = Integer(2) * over(50);                    // E_1
+    num[3][4] = num[4][3] = over(50);            // E_0
+    num[5][5] = over(60);
+    std::vector<Integer> orders;
+    for (unsigned long a : e) {
+        Integer o = 2;
+        o.raiseToPower(a);
+        orders.push_back(o);
+    }
+    Integer p60 = 2;
+    p60.raiseToPower(60);
+    auto build = [&](const std::vector<std::vector<Integer>>& n) {
+        Matrix<Rational> g(r, r);
+        for (size_t i = 0; i < r; ++i)
+            for (size_t j = 0; j < r; ++j)
+                g(i, j) = Rational(n[i][j]) / Rational(p60);
+        return TorsionLinkingForm(orders, std::move(g));
+    };
+    TorsionLinkingForm base = build(num);
+
+    // Expected, from the closed forms: <1/2^60>, <3/2^40> as above, E_1
+    // adds 4 when 50 - k is odd, E_0 adds nothing.
+    std::vector<LargeInteger> expect(60);
+    for (unsigned long k = 1; k <= 60; ++k) {
+        long s = 0;
+        bool inf = (k == 40 || k == 60);
+        if (k < 60)
+            s += 1; // u = 1: both cases give 1
+        if (k < 40)
+            s += ((40 - k) % 2 == 0) ? 3 : 7;
+        if (k < 50 && (50 - k) % 2 == 1)
+            s += 4;
+        expect[k - 1] = inf ? LargeInteger::infinity : LargeInteger(s % 8);
+    }
+    EXPECT_EQ(base.sigmaVector(), expect);
+
+    std::mt19937 rng(7);
+    for (int trial = 0; trial < 20; ++trial) {
+        // new e_i = e_i + sum_{j != i} c_ij e_j, with c_ij a multiple of
+        // 2^max(0, e_j - e_i) so that orders are kept; done one row at a
+        // time, which is invertible.
+        std::vector<std::vector<Integer>> n = num;
+        for (size_t i = 0; i < r; ++i)
+            for (size_t j = 0; j < r; ++j) {
+                if (i == j)
+                    continue;
+                Integer c = long(rng() % 1000) - 500;
+                if (e[j] > e[i]) {
+                    Integer sc = 2;
+                    sc.raiseToPower(e[j] - e[i]);
+                    c *= sc;
+                }
+                // Row/column operation e_i += c e_j.
+                for (size_t k = 0; k < r; ++k)
+                    n[i][k] += c * n[j][k];
+                for (size_t k = 0; k < r; ++k)
+                    n[k][i] += c * n[k][j];
+            }
+        TorsionLinkingForm f = build(n);
+        EXPECT_EQ(f.sigmaVector(), expect);
+        EXPECT_TRUE(f == base);
+        std::vector<LargeInteger> neg;
+        for (const auto& s : expect)
+            neg.push_back(s.isInfinite() ? s : LargeInteger((8 - s.safeValue<long>()) % 8));
+        EXPECT_EQ(f.reverse().sigmaVector(), neg);
+    }
 }
 
 namespace {

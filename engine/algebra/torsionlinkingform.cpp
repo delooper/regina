@@ -28,9 +28,6 @@
  **************************************************************************/
 
 #include <algorithm>
-#include <cmath>
-#include <cstdint>
-#include <numbers>
 #include <sstream>
 #include <tuple>
 #include "algebra/torsionlinkingform.h"
@@ -236,118 +233,156 @@ TorsionLinkingForm::TorsionLinkingForm(std::vector<Integer> orders,
 
 std::vector<LargeInteger> TorsionLinkingForm::computeSigma(
         const Primary& two) const {
-    const auto& e = two.exponents;
-    const size_t r = e.size();
-    const unsigned long m = e.back();
-    if (m > maxSigmaExponent)
-        throw UnsolvedCase("TorsionLinkingForm: the 2-primary exponent is "
-            "too large for the Gauss sum computation");
-
-    // Every f(x,x) lies in 2^-m Z / Z.  Let A = 2^m f (an integer matrix
-    // mod 2^m), and tally n(x) = x^T A x mod 2^m over all x in G_2.
-    // Arithmetic is in uint64_t: wrapping mod 2^64 is harmless, since we
-    // only ever need values mod 2^m.
-    const uint64_t mod = uint64_t(1) << m;
-    const uint64_t mask = mod - 1;
-    std::vector<uint64_t> A(r * r);
-    for (size_t i = 0; i < r; ++i)
-        for (size_t j = 0; j < r; ++j)
-            A[i * r + j] = (Rational(Integer(mod)) * two.gram(i, j)).
-                numerator().safeValue<unsigned long>() & mask;
-
-    std::vector<uint64_t> count(mod, 0);
-    std::vector<uint64_t> x(r, 0);
-    std::vector<uint64_t> Ax(r, 0); // A x, mod 2^m
-    uint64_t q = 0; // x^T A x, mod 2^m
-    while (true) {
-        ++count[q & mask];
-        // Step x like an odometer, updating q and Ax incrementally.
-        size_t j = 0;
-        for ( ; j < r; ++j) {
-            if (x[j] + 1 < (uint64_t(1) << e[j])) {
-                // x -> x + e_j
-                q += 2 * Ax[j] + A[j * r + j];
-                for (size_t i = 0; i < r; ++i)
-                    Ax[i] += A[i * r + j];
-                ++x[j];
-                break;
-            }
-            // x -> x - c e_j, where c = x[j]
-            uint64_t c = x[j];
-            q += c * c * A[j * r + j] - 2 * c * Ax[j];
-            for (size_t i = 0; i < r; ++i)
-                Ax[i] -= c * A[i * r + j];
-            x[j] = 0;
-        }
-        if (j == r)
-            break;
-    }
-
-    // Kawauchi-Kojima sum over G_2 / G_2^k; we sum over all of G_2.
-    // The map x0 -> 2^(k-1) f(x0,x0) is a homomorphism on G_2^k, equal to
-    // f~^k(c_k, [x0]) for the characteristic element c_k.  So our sum is
-    // |G_2^k| times theirs if c_k = 0, and exactly 0 if c_k != 0.
+    // Split G_2 into orthogonal blocks of rank 1 or 2, and add up each
+    // block's contribution to each Gauss sum.  See sigmaVector() for the
+    // outline; the proofs are in the comments below.
     //
-    // We work in Z[zeta] with zeta = exp(2 pi i / 2^M), M = max(m, 3), with
-    // basis 1, zeta, ..., zeta^(H-1) where H = 2^(M-1) (since zeta^H = -1).
-    const unsigned long M = std::max<unsigned long>(m, 3);
-    const uint64_t full = uint64_t(1) << M;
-    const uint64_t H = full / 2;
-    const uint64_t scale = uint64_t(1) << (M - m);
-    std::vector<LargeInteger> ans;
-    std::vector<int64_t> sum(H), rot(H);
-    for (unsigned long k = 1; k <= m; ++k) {
-        std::fill(sum.begin(), sum.end(), 0);
-        for (uint64_t v = 0; v < mod; ++v) {
-            if (! count[v])
-                continue;
-            uint64_t exp = ((v << (k - 1)) * scale) & (full - 1);
-            if (exp < H)
-                sum[exp] += static_cast<int64_t>(count[v]);
-            else
-                sum[exp - H] -= static_cast<int64_t>(count[v]);
-        }
-        if (std::all_of(sum.begin(), sum.end(),
-                [](int64_t c) { return c == 0; })) {
-            ans.push_back(LargeInteger::infinity);
-            continue;
-        }
-        // The sum is |S| zeta_8^sigma for a unique sigma mod 8 (Corollary
-        // 2.1).  Find the s for which S zeta_8^-s is real and positive.
-        // Reality is tested exactly: in our basis, conj(zeta^j) =
-        // -zeta^(H-j) for 0 < j < H.  The sign of the resulting real number
-        // is then read off numerically; its absolute value is at least 1,
-        // whereas the rounding error is many orders of magnitude smaller.
-        bool found = false;
-        for (unsigned s = 0; s < 8 && ! found; ++s) {
-            uint64_t shift = (full - s * (full / 8)) & (full - 1);
-            std::fill(rot.begin(), rot.end(), 0);
-            for (uint64_t j = 0; j < H; ++j) {
-                uint64_t t = (j + shift) & (full - 1);
-                if (t < H)
-                    rot[t] += sum[j];
+    // Throughout, gens[i] has order 2^exp[i], and g(i, j) is the pairing
+    // of gens[i] with gens[j], in [0,1).  We never store the generators
+    // themselves, only their Gram matrix, which we update as we go.
+    const unsigned long m = two.exponents.back();
+    std::vector<unsigned long> exp = two.exponents;
+    Matrix<Rational> g = two.gram;
+
+    // The contributions so far: sigma[k-1] for k = 1, ..., m, and whether
+    // sigma_k is already known to be infinite.
+    std::vector<unsigned long> sigma(m, 0);
+    std::vector<bool> infinite(m, false);
+
+    // Returns 2^a * x as an integer, reduced mod 2^a.
+    auto scaled = [](const Rational& x, const Integer& pa) {
+        Integer v = (Rational(pa) * x).numerator();
+        return v.divisionAlg(pa).second;
+    };
+    auto isOdd = [](const Integer& v) {
+        return v.divisionAlg(2).second == 1;
+    };
+
+    while (! exp.empty()) {
+        const size_t r = exp.size();
+        // All generators of the largest order 2^a come last, since the
+        // exponents are sorted.  Call this set T.
+        const unsigned long a = exp.back();
+        Integer pa = 2;
+        pa.raiseToPower(a);
+        size_t tStart = r;
+        while (tStart > 0 && exp[tStart - 1] == a)
+            --tStart;
+
+        // The matrix 2^a g(i, j) mod 2 on T is f~^a, which is nonsingular
+        // (otherwise 2^(a-1) times a kernel vector would lie in the radical
+        // of the form).  So either some diagonal entry is odd, or (since a
+        // symmetric matrix over Z_2 with zero diagonal and non-zero
+        // determinant is non-zero) some off-diagonal entry is odd.
+        std::vector<size_t> block;
+        for (size_t i = tStart; i < r && block.empty(); ++i)
+            if (isOdd(scaled(g(i, i), pa)))
+                block = { i };
+        for (size_t i = tStart; i < r && block.empty(); ++i)
+            for (size_t j = i + 1; j < r && block.empty(); ++j)
+                if (isOdd(scaled(g(i, j), pa)))
+                    block = { i, j };
+        if (block.empty())
+            throw ImpossibleScenario("TorsionLinkingForm: the top level of "
+                "a nonsingular 2-primary form is singular mod 2");
+
+        // For each other generator e, find the multiples of the block
+        // generators to subtract from e so that e becomes orthogonal to
+        // the block.  Since 2^a g(e, x) is divisible by 2^(a - exp(e)), so
+        // are these multiples, and so e keeps its order; the new
+        // generators are a unitriangular change of basis, and so they are
+        // still a basis of a direct sum decomposition.
+        std::vector<std::vector<Integer>> mult(r);
+        if (block.size() == 1) {
+            const size_t x = block[0];
+            Integer u = scaled(g(x, x), pa);
+            Integer uInv = std::get<1>(u.gcdWithCoeffs(pa));
+
+            // The block <u/2^a>.  Its Gauss sum for k is
+            // 2^(a-b) G_b(u) with b = a - k + 1: this is 2^a for b <= 0,
+            // zero for b = 1, a positive multiple of 1 + i^u for even
+            // b >= 2, and a positive multiple of zeta_8^u for odd b >= 3.
+            const long u8 = u.divisionAlg(8).second.safeValue<long>();
+            for (unsigned long k = 1; k <= std::min(a, m); ++k) {
+                if (k == a)
+                    infinite[k - 1] = true;
+                else if ((a - k + 1) % 2 == 1)
+                    sigma[k - 1] += u8;
                 else
-                    rot[t - H] -= sum[j];
+                    sigma[k - 1] += (u8 % 4 == 1 ? 1 : 7);
             }
-            bool real = true;
-            for (uint64_t j = 1; j < H && real; ++j)
-                if (rot[j] != -rot[H - j])
-                    real = false;
-            if (! real)
-                continue;
-            long double val = rot[0];
-            for (uint64_t j = 1; j < H; ++j)
-                val += rot[j] * std::cos(std::numbers::pi_v<long double> *
-                    j / H);
-            if (val > 0) {
-                ans.push_back(LargeInteger(long(s)));
-                found = true;
-            }
+
+            for (size_t l = 0; l < r; ++l)
+                if (l != x)
+                    mult[l] = { (scaled(g(l, x), pa) * uInv).divisionAlg(
+                        pa).second };
+        } else {
+            const size_t x = block[0], y = block[1];
+            Integer al = scaled(g(x, x), pa);
+            Integer be = scaled(g(x, y), pa);
+            Integer ga = scaled(g(y, y), pa);
+            Integer det = al * ga - be * be;
+            Integer detInv = std::get<1>(det.gcdWithCoeffs(pa));
+
+            // The block 2^-a (al be | be ga) with al, ga even and be odd.
+            // Write Q = (al/2) x^2 + be xy + (ga/2) y^2.  Its Gauss sum for
+            // k is a positive multiple of T_c, c = a - k, where T_0 = 1 and
+            // T_c = 4 T_(c-2) (substitute x = w + 2^(c-1) s and sum over s),
+            // and T_1 = -2 if al/2 and ga/2 are both odd, +2 otherwise.
+            // So the block adds 4 to sigma_k when c is odd and positive and
+            // al = ga = 2 mod 4, and nothing otherwise.
+            bool e1 = (al.divisionAlg(4).second == 2 &&
+                ga.divisionAlg(4).second == 2);
+            if (e1)
+                for (unsigned long k = 1; k < a; ++k)
+                    if ((a - k) % 2 == 1)
+                        sigma[k - 1] += 4;
+
+            for (size_t l = 0; l < r; ++l)
+                if (l != x && l != y) {
+                    // Solve (al be | be ga) (s, t) = (p, q) mod 2^a.
+                    Integer p = scaled(g(l, x), pa);
+                    Integer q = scaled(g(l, y), pa);
+                    Integer s = ((ga * p - be * q) * detInv).divisionAlg(
+                        pa).second;
+                    Integer t = ((al * q - be * p) * detInv).divisionAlg(
+                        pa).second;
+                    mult[l] = { s, t };
+                }
         }
-        if (! found)
-            throw ImpossibleScenario("TorsionLinkingForm: a non-zero Gauss "
-                "sum is not a positive multiple of an 8th root of unity");
+
+        // Replace each other generator e_l by e_l - sum mult[l][i] block[i],
+        // updating the Gram matrix, and drop the block.
+        auto pairWithBlock = [&](size_t l, size_t other) {
+            // g(e_l', e_other) before e_other is replaced.
+            Rational ans = g(l, other);
+            for (size_t i = 0; i < block.size(); ++i)
+                ans -= Rational(mult[l][i]) * g(block[i], other);
+            return ans;
+        };
+        std::vector<size_t> keep;
+        for (size_t l = 0; l < r; ++l)
+            if (std::find(block.begin(), block.end(), l) == block.end())
+                keep.push_back(l);
+        Matrix<Rational> next(keep.size(), keep.size());
+        for (size_t i = 0; i < keep.size(); ++i)
+            for (size_t j = i; j < keep.size(); ++j) {
+                // f(e_i', e_j') = f(e_i', e_j) - sum_b mult[j][b] f(e_i', b),
+                // and each f(e_i', b) is 0 mod 1 for b in the block.
+                Rational v = modOne(pairWithBlock(keep[i], keep[j]));
+                next(i, j) = next(j, i) = v;
+            }
+        std::vector<unsigned long> nextExp;
+        for (size_t l : keep)
+            nextExp.push_back(exp[l]);
+        exp.swap(nextExp);
+        g.swap(next);
     }
+
+    std::vector<LargeInteger> ans;
+    for (unsigned long k = 1; k <= m; ++k)
+        ans.push_back(infinite[k - 1] ? LargeInteger::infinity :
+            LargeInteger(long(sigma[k - 1] % 8)));
     return ans;
 }
 

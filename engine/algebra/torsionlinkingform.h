@@ -94,11 +94,11 @@ namespace regina {
  * same rank, Legendre and sigma vectors; this is what the equality
  * operators test.
  *
- * The sigma vector is computed exactly, using integer arithmetic in the
- * ring of `2^m`-th roots of unity: there is no floating-point
- * approximation and no tolerance.  The cost is one pass through the
- * 2-primary part `G_2` and an array of `2^(m_2)` counters, so this is only
- * practical for small 2-primary parts; see sigmaVector() for the limits.
+ * The sigma vector is computed exactly and in polynomial time.  The
+ * 2-primary part is split into orthogonal blocks of rank 1 or 2 (a 2-adic
+ * Jordan splitting, built by Gauss-style elimination modulo powers of 2),
+ * and each block's Gauss sums are known in closed form.  There is no
+ * floating-point arithmetic and no enumeration of group elements.
  *
  * This class implements C++ move semantics and adheres to the C++
  * Swappable requirement.  It is designed to avoid deep copies wherever
@@ -125,12 +125,6 @@ class TorsionLinkingForm : public ShortOutput<TorsionLinkingForm> {
          */
         using LegendreVector =
             std::vector<std::pair<Integer, std::vector<int>>>;
-
-        /**
-         * The largest 2-primary exponent \a m for which sigmaVector()
-         * will run.  It needs an array of `2^m` counters.
-         */
-        static constexpr unsigned long maxSigmaExponent = 24;
 
     private:
         /**
@@ -267,14 +261,11 @@ class TorsionLinkingForm : public ShortOutput<TorsionLinkingForm> {
          * between 0 and 7 inclusive, or infinity.  If \a G has no
          * 2-torsion then the vector is empty.
          *
-         * This is computed (and cached) on first use.  It takes one pass
-         * through the 2-primary part `G_2`, and an array of `2^(m_2)`
-         * 64-bit counters.
+         * This is computed (and cached) on first use, in time polynomial
+         * in the rank of `G_2` and in `m_2`.
          *
          * \exception FailedPrecondition The form is singular on the
          * 2-primary part; see isNonsingular(p).
-         * \exception UnsolvedCase The exponent `m_2` exceeds
-         * maxSigmaExponent.
          */
         const std::vector<LargeInteger>& sigmaVector() const;
 
@@ -289,7 +280,6 @@ class TorsionLinkingForm : public ShortOutput<TorsionLinkingForm> {
          * `2-primary part is singular` if the form is singular on the
          * 2-primary part.
          *
-         * \exception UnsolvedCase See sigmaVector().
          */
         const std::string& sigmaString() const;
         /**
@@ -308,9 +298,6 @@ class TorsionLinkingForm : public ShortOutput<TorsionLinkingForm> {
          *
          * A split form is nonsingular by definition, so this returns
          * \c false for a singular form.
-         *
-         * \exception UnsolvedCase See sigmaVector(); this can only happen
-         * if the conditions on ranks and Legendre symbols all hold.
          */
         bool isSplit() const;
         /**
@@ -321,9 +308,6 @@ class TorsionLinkingForm : public ShortOutput<TorsionLinkingForm> {
          *
          * A hyperbolic form is nonsingular by definition, so this returns
          * \c false for a singular form.
-         *
-         * \exception UnsolvedCase See sigmaVector(); this can only happen
-         * if the conditions on ranks and Legendre symbols all hold.
          */
         bool isHyperbolic() const;
         /**
@@ -351,7 +335,6 @@ class TorsionLinkingForm : public ShortOutput<TorsionLinkingForm> {
          * comparing their Kawauchi-Kojima invariants (Theorem 4.1).
          *
          * \exception FailedPrecondition Either form is singular.
-         * \exception UnsolvedCase See sigmaVector().
          */
         bool operator == (const TorsionLinkingForm& rhs) const;
 

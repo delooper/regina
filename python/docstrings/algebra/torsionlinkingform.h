@@ -62,12 +62,12 @@ Two torsion linking forms are isomorphic if and only if they have the
 same rank, Legendre and sigma vectors; this is what the equality
 operators test.
 
-The sigma vector is computed exactly, using integer arithmetic in the
-ring of `2^m`-th roots of unity: there is no floating-point
-approximation and no tolerance. The cost is one pass through the
-2-primary part ``G_2`` and an array of ``2^(m_2)`` counters, so this
-is only practical for small 2-primary parts; see sigmaVector() for the
-limits.
+The sigma vector is computed exactly and in polynomial time. The
+2-primary part is split into orthogonal blocks of rank 1 or 2 (a
+2-adic Jordan splitting, built by Gauss-style elimination modulo
+powers of 2), and each block's Gauss sums are known in closed form.
+There is no floating-point arithmetic and no enumeration of group
+elements.
 
 This class implements C++ move semantics and adheres to the C++
 Swappable requirement. It is designed to avoid deep copies wherever
@@ -85,10 +85,7 @@ R"doc(Determines whether this and the given form are isomorphic, by
 comparing their Kawauchi-Kojima invariants (Theorem 4.1).
 
 Exception ``FailedPrecondition``:
-    Either form is singular.
-
-Exception ``UnsolvedCase``:
-    See sigmaVector().)doc";
+    Either form is singular.)doc";
 
 // Docstring regina::python::doc::TorsionLinkingForm::__init
 static constexpr const char __init[] =
@@ -134,11 +131,7 @@ Kojima, Corollary 5.1: as for isSplit(), except that every ``sigma_k``
 must be 0.
 
 A hyperbolic form is nonsingular by definition, so this returns
-``False`` for a singular form.
-
-Exception ``UnsolvedCase``:
-    See sigmaVector(); this can only happen if the conditions on ranks
-    and Legendre symbols all hold.)doc";
+``False`` for a singular form.)doc";
 
 // Docstring regina::python::doc::TorsionLinkingForm::isNonsingular
 static constexpr const char isNonsingular[] =
@@ -169,11 +162,7 @@ Kojima, Proposition 5.1: every ``r^k_p`` is even, every ``chi^k_p`` is
 ``(-1)^(r^k_p (p-1)/4)``, and every ``sigma_k`` is 0 or infinity.
 
 A split form is nonsingular by definition, so this returns ``False``
-for a singular form.
-
-Exception ``UnsolvedCase``:
-    See sigmaVector(); this can only happen if the conditions on ranks
-    and Legendre symbols all hold.)doc";
+for a singular form.)doc";
 
 // Docstring regina::python::doc::TorsionLinkingForm::legendreString
 static constexpr const char legendreString[] =
@@ -223,10 +212,7 @@ does not compute the sigma vector).)doc";
 static constexpr const char sigmaString[] =
 R"doc(Returns the sigma vector in the form ``7 7 inf``, or ``no 2-torsion``
 if *G* has no 2-torsion, or ``2-primary part is singular`` if the form
-is singular on the 2-primary part.
-
-Exception ``UnsolvedCase``:
-    See sigmaVector().)doc";
+is singular on the 2-primary part.)doc";
 
 // Docstring regina::python::doc::TorsionLinkingForm::sigmaVector
 static constexpr const char sigmaVector[] =
@@ -235,15 +221,11 @@ Definition 2.1, for ``k = 1, ..., m_2``. Each entry is an integer
 between 0 and 7 inclusive, or infinity. If *G* has no 2-torsion then
 the vector is empty.
 
-This is computed (and cached) on first use. It takes one pass through
-the 2-primary part ``G_2``, and an array of ``2^(m_2)`` 64-bit
-counters.
+This is computed (and cached) on first use, in time polynomial in the
+rank of ``G_2`` and in ``m_2``.
 
 Exception ``FailedPrecondition``:
-    The form is singular on the 2-primary part; see isNonsingular(p).
-
-Exception ``UnsolvedCase``:
-    The exponent ``m_2`` exceeds maxSigmaExponent.)doc";
+    The form is singular on the 2-primary part; see isNonsingular(p).)doc";
 
 // Docstring regina::python::doc::TorsionLinkingForm::swap
 static constexpr const char swap[] = R"doc(Swaps the contents of this and the given form.)doc";

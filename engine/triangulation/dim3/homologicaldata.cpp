@@ -161,15 +161,8 @@ void HomologicalData::writeTextShort(std::ostream& out) const {
     if (torsionFormComputed) {
         if (first) first = false; else out << ", ";
         out << "Torsion form rank = " << torsionRankString << ", sigma = ";
-        if (! torsionForm_)
-            out << nonOrientable_;
-        else {
-            try {
-                out << torsionForm_->sigmaString();
-            } catch (const UnsolvedCase&) {
-                out << "not computed (2-torsion too large)";
-            }
-        }
+        out << (torsionForm_ ? torsionForm_->sigmaString() :
+            nonOrientable_);
         out << ", Legendre = " << (torsionForm_ ?
             torsionForm_->legendreString() : nonOrientable_);
     }

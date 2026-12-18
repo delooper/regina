@@ -231,11 +231,6 @@ information regarding the orientable double cover.
 Precondition:
     The triangulation is of a connected 3-manifold.
 
-Exception ``UnsolvedCase``:
-    The 2-primary part of H1 has an element of order greater than
-    2^24, and so the sigma vector is too expensive to compute. See
-    TorsionLinkingForm::sigmaVector().
-
 Returns:
     a string giving a one-line description of what is known about
     where this manifold embeds, based solely on the manifold's
@@ -279,11 +274,6 @@ to Hom(A,Q/Z).
 Precondition:
     The triangulation is of a connected orientable 3-manifold.
 
-Exception ``UnsolvedCase``:
-    The 2-primary part of H1 has an element of order greater than
-    2^24, and so the sigma vector is too expensive to compute. See
-    TorsionLinkingForm::sigmaVector().
-
 Returns:
     ``True`` iff the torsion linking form is hyperbolic.)doc";
 
@@ -293,11 +283,6 @@ R"doc(Returns true iff the torsion linking form is split.
 
 Precondition:
     The triangulation is of a connected orientable 3-manifold.
-
-Exception ``UnsolvedCase``:
-    The 2-primary part of H1 has an element of order greater than
-    2^24, and so the sigma vector is too expensive to compute. See
-    TorsionLinkingForm::sigmaVector().
 
 Returns:
     ``True`` iff the linking form is split.)doc";
@@ -472,11 +457,6 @@ For details, see "Algebraic classification of linking pairings on
 Precondition:
     The triangulation is of a connected orientable 3-manifold.
 
-Exception ``UnsolvedCase``:
-    The 2-primary part of H1 has an element of order greater than
-    2^24, and so the sigma vector is too expensive to compute. See
-    TorsionLinkingForm::sigmaVector().
-
 If the manifold is non-orientable, or has boundary and a linking form
 that is singular on the 2-torsion, this returns an empty vector.
 
@@ -490,11 +470,6 @@ This is an orientation-sensitive invariant.
 
 Precondition:
     The triangulation is of a connected orientable 3-manifold.
-
-Exception ``UnsolvedCase``:
-    The 2-primary part of H1 has an element of order greater than
-    2^24, and so the sigma vector is too expensive to compute. See
-    TorsionLinkingForm::sigmaVector().
 
 Returns:
     the Kawauchi-Kojima sigma-vector in human readable form.)doc";

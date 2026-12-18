@@ -455,10 +455,6 @@ private:
      * orientable double cover).
      *
      * \pre The triangulation is of a connected 3-manifold.
-     *
-     * \exception UnsolvedCase The 2-primary part of H1 has an element
-     * of order greater than 2^24, and so the sigma vector is too expensive
-     * to compute.  See TorsionLinkingForm::sigmaVector().
      */
     void computeEmbeddabilityString();
 
@@ -748,10 +744,6 @@ public:
      *
      * \pre The triangulation is of a connected orientable 3-manifold.
      *
-     * \exception UnsolvedCase The 2-primary part of H1 has an element
-     * of order greater than 2^24, and so the sigma vector is too expensive
-     * to compute.  See TorsionLinkingForm::sigmaVector().
-     *
      * If the manifold is non-orientable, or has boundary and a linking
      * form that is singular on the 2-torsion, this returns an empty vector.
      *
@@ -763,10 +755,6 @@ public:
      * This is an orientation-sensitive invariant.
      *
      * \pre The triangulation is of a connected orientable 3-manifold.
-     *
-     * \exception UnsolvedCase The 2-primary part of H1 has an element
-     * of order greater than 2^24, and so the sigma vector is too expensive
-     * to compute.  See TorsionLinkingForm::sigmaVector().
      *
      * \return the Kawauchi-Kojima sigma-vector in human readable form.
      */
@@ -815,10 +803,6 @@ public:
      *
      * \pre The triangulation is of a connected orientable 3-manifold.
      *
-     * \exception UnsolvedCase The 2-primary part of H1 has an element
-     * of order greater than 2^24, and so the sigma vector is too expensive
-     * to compute.  See TorsionLinkingForm::sigmaVector().
-     *
      * \return \c true iff the torsion linking form is hyperbolic.
      */
     bool formIsHyperbolic();
@@ -826,10 +810,6 @@ public:
      * Returns true iff the torsion linking form is split.
      *
      * \pre The triangulation is of a connected orientable 3-manifold.
-     *
-     * \exception UnsolvedCase The 2-primary part of H1 has an element
-     * of order greater than 2^24, and so the sigma vector is too expensive
-     * to compute.  See TorsionLinkingForm::sigmaVector().
      *
      * \return \c true iff the linking form is split.
      */
@@ -865,10 +845,6 @@ public:
      * additional information regarding the orientable double cover.
      *
      * \pre The triangulation is of a connected 3-manifold.
-     *
-     * \exception UnsolvedCase The 2-primary part of H1 has an element
-     * of order greater than 2^24, and so the sigma vector is too expensive
-     * to compute.  See TorsionLinkingForm::sigmaVector().
      *
      * \return a string giving a one-line description of what
      * is known about where this manifold embeds, based solely
