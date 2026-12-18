@@ -997,6 +997,10 @@ const BilinearForm* CellularData::bilinearForm(
 const GroupPresentation* CellularData::groupPresentation( 
         const GroupPresLocator &g_desc ) const
 {
+ if (g_desc.hcs) {
+   const Pi1Data* d = pi1Data(g_desc);
+   return d ? &d->pres : nullptr;
+ }
  // various bail triggers
  if ( (g_desc.sub_man==whole_manifold) && 
       (g_desc.component_index != 0) ) return nullptr;
@@ -1022,6 +1026,11 @@ const GroupPresentation* CellularData::groupPresentation(
 const HomGroupPresentation* CellularData::homGroupPresentation( 
       const HomGroupPresLocator &h_desc ) const
 {
+ if (h_desc.domain || h_desc.range) {
+   if (! (h_desc.domain && h_desc.range))
+     return nullptr;
+   return pi1Hom(h_desc);
+ }
  // various bail triggers: only inclusions of boundary components are
  // available.
  if (h_desc.inclusion_sub_man==whole_manifold) return nullptr;

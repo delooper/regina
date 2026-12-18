@@ -33,12 +33,18 @@
  * every coordinate system, Hurewicz maps and covers.
  */
 
+#include <algorithm>
 #include <functional>
+#include <map>
+#include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
 #include "algebra/abeliangroup.h"
 #include "algebra/cellulardata.h"
+#include "algebra/grouppresentation.h"
+#include "algebra/homgrouppresentation.h"
 #include "algebra/markedabeliangroup.h"
 #include "triangulation/dim2.h"
 #include "triangulation/dim3.h"
@@ -98,6 +104,12 @@ namespace {
             v.push_back({ name, t });
         }
         v.push_back({ "ball", Example<4>::ball() });
+        {
+            // Non-abelian boundary groups.
+            Triangulation<4> t = Example<4>::iBundle(Example<3>::poincare());
+            t.simplify();
+            v.push_back({ "Poincare x I", t });
+        }
         return v;
     }
 
@@ -261,4 +273,625 @@ TEST(CellularDataPi1Test, boundaryInclusionsOfProducts) {
                 EXPECT_TRUE(h->isIsomorphism());
             }
     }
+}
+
+// ----------------------------------------------------------------------
+// Fundamental groups in every coordinate system
+// ----------------------------------------------------------------------
+
+namespace {
+    using regina::GroupExpression;
+    using regina::GroupPresentation;
+    using regina::HomGroupPresentation;
+    using Hcs = CellularData::homology_coordinate_system;
+    using PresLocator = CellularData::GroupPresLocator;
+    using HomPresLocator = CellularData::HomGroupPresLocator;
+    using Corner = CellularData::Corner;
+
+    const Hcs wholeSystems[] = { CellularData::STD_coord,
+        CellularData::DUAL_coord, CellularData::MIX_coord };
+    const Hcs bdrySystems[] = { CellularData::STD_BDRY_coord,
+        CellularData::DUAL_BDRY_coord, CellularData::MIX_BDRY_coord };
+
+    std::string hcsName(Hcs h) {
+        switch (h) {
+            case CellularData::STD_coord: return "STD";
+            case CellularData::DUAL_coord: return "DUAL";
+            case CellularData::MIX_coord: return "MIX";
+            case CellularData::STD_BDRY_coord: return "STD_BDRY";
+            case CellularData::DUAL_BDRY_coord: return "DUAL_BDRY";
+            case CellularData::MIX_BDRY_coord: return "MIX_BDRY";
+            default: return "other";
+        }
+    }
+
+    // Permutations of {0,...,k-1}, multiplied left to right:
+    // (a*b)[x] = b[a[x]].
+    using Perm = std::vector<int>;
+    // A representation in S_k: the images of the generators.
+    struct Rep {
+        size_t k;
+        std::vector<Perm> images;
+    };
+
+    Perm permIdentity(size_t k) {
+        Perm p(k);
+        for (size_t i = 0; i < k; ++i)
+            p[i] = int(i);
+        return p;
+    }
+
+    Perm permMult(const Perm& a, const Perm& b) {
+        Perm c(a.size());
+        for (size_t i = 0; i < a.size(); ++i)
+            c[i] = b[a[i]];
+        return c;
+    }
+
+    Perm permInverse(const Perm& a) {
+        Perm c(a.size());
+        for (size_t i = 0; i < a.size(); ++i)
+            c[a[i]] = int(i);
+        return c;
+    }
+
+    Perm permPower(Perm p, long e) {
+        if (e < 0) {
+            p = permInverse(p);
+            e = -e;
+        }
+        Perm ans = permIdentity(p.size());
+        while (e) {
+            if (e & 1)
+                ans = permMult(ans, p);
+            p = permMult(p, p);
+            e >>= 1;
+        }
+        return ans;
+    }
+
+    Perm evaluate(const GroupExpression& w, const std::vector<Perm>& images,
+            size_t k) {
+        Perm ans = permIdentity(k);
+        for (const auto& t : w.terms())
+            ans = permMult(ans, permPower(images[t.generator], t.exponent));
+        return ans;
+    }
+
+    // Representations of p in S_k, by backtracking over the generators,
+    // with the first generator sent to one permutation of each cycle type.
+    // Non-abelian ones are preferred; at most max are returned, and the
+    // search gives up after budget steps.
+    std::vector<Rep> findReps(const GroupPresentation& p, size_t k,
+            size_t max, size_t budget) {
+        size_t g = p.countGenerators();
+        if (g == 0)
+            return {};
+        std::vector<Perm> all;
+        Perm q = permIdentity(k);
+        do
+            all.push_back(q);
+        while (std::next_permutation(q.begin(), q.end()));
+        std::vector<Perm> classes;
+        std::set<std::vector<int>> types;
+        for (const auto& x : all) {
+            std::vector<int> type;
+            std::vector<bool> done(k, false);
+            for (size_t i = 0; i < k; ++i) {
+                int len = 0;
+                for (size_t j = i; ! done[j]; j = x[j]) {
+                    done[j] = true;
+                    ++len;
+                }
+                if (len)
+                    type.push_back(len);
+            }
+            std::sort(type.begin(), type.end());
+            if (types.insert(type).second)
+                classes.push_back(x);
+        }
+        // Each relation is checked once its last generator is assigned.
+        std::vector<std::vector<const GroupExpression*>> closeAt(g);
+        for (const auto& r : p.relations()) {
+            size_t m = 0;
+            for (const auto& t : r.terms())
+                m = std::max(m, t.generator);
+            if (! r.terms().empty())
+                closeAt[m].push_back(&r);
+        }
+        const Perm id = permIdentity(k);
+        std::vector<Rep> nonAbelian, abelian;
+        std::vector<Perm> cur(g);
+        size_t steps = 0;
+        std::function<bool(size_t)> search = [&](size_t i) -> bool {
+            if (i == g) {
+                bool na = false;
+                for (size_t a = 0; a < g && ! na; ++a)
+                    for (size_t b = a + 1; b < g && ! na; ++b)
+                        if (permMult(cur[a], cur[b]) !=
+                                permMult(cur[b], cur[a]))
+                            na = true;
+                if (na)
+                    nonAbelian.push_back({ k, cur });
+                else if (abelian.size() < max)
+                    abelian.push_back({ k, cur });
+                return nonAbelian.size() < max;
+            }
+            for (const auto& x : (i == 0 ? classes : all)) {
+                if (++steps > budget)
+                    return false;
+                cur[i] = x;
+                bool ok = true;
+                for (auto r : closeAt[i])
+                    if (evaluate(*r, cur, k) != id) {
+                        ok = false;
+                        break;
+                    }
+                if (ok && ! search(i + 1))
+                    return false;
+            }
+            return true;
+        };
+        search(0);
+        return nonAbelian.empty() ? abelian : nonAbelian;
+    }
+
+    bool isRep(const GroupPresentation& p, const Rep& r) {
+        const Perm id = permIdentity(r.k);
+        for (const auto& rel : p.relations())
+            if (evaluate(rel, r.images, r.k) != id)
+                return false;
+        return true;
+    }
+
+    // Finite quotients of a presentation: representations in S_3, S_4 and
+    // S_5, found for a simplified copy and pulled back to p.
+    std::vector<Rep> finiteQuotients(const GroupPresentation& p) {
+        GroupPresentation s(p);
+        std::optional<HomGroupPresentation> h = s.simplify();
+        std::vector<Rep> ans;
+        for (size_t k : { 3, 4, 5 })
+            for (const auto& r : findReps(s, k, 3, 400000)) {
+                Rep pulled { k, {} };
+                for (size_t i = 0; i < p.countGenerators(); ++i)
+                    pulled.images.push_back(h ?
+                        evaluate(h->evaluate(i), r.images, k) : r.images[i]);
+                ans.push_back(std::move(pulled));
+            }
+        return ans;
+    }
+
+    // Caches the finite quotients of the presentations met in one test.
+    class Quotients {
+        private:
+            std::map<std::string, std::vector<Rep>> cache_;
+        public:
+            const std::vector<Rep>& of(const GroupPresentation& p) {
+                std::string key = p.str();
+                auto it = cache_.find(key);
+                if (it == cache_.end()) {
+                    it = cache_.emplace(key, finiteQuotients(p)).first;
+                    for (const auto& r : it->second)
+                        EXPECT_TRUE(isRep(p, r));
+                }
+                return it->second;
+            }
+    };
+
+    // Whether f sends every relation of its domain to a word that is
+    // trivial in the given finite quotients of its codomain.
+    bool isHomInQuotients(const HomGroupPresentation& f,
+            const std::vector<Rep>& reps) {
+        for (const auto& r : reps) {
+            const Perm id = permIdentity(r.k);
+            for (const auto& rel : f.domain().relations())
+                if (evaluate(f.evaluate(rel), r.images, r.k) != id)
+                    return false;
+        }
+        return true;
+    }
+
+    // Whether two maps on nGens generators agree in the given finite
+    // quotients of their common codomain.
+    bool agreeInQuotients(size_t nGens,
+            const std::function<GroupExpression(size_t)>& f,
+            const std::function<GroupExpression(size_t)>& g,
+            const std::vector<Rep>& reps) {
+        for (const auto& r : reps)
+            for (size_t i = 0; i < nGens; ++i)
+                if (evaluate(f(i), r.images, r.k) !=
+                        evaluate(g(i), r.images, r.k))
+                    return false;
+        return true;
+    }
+
+    // A corner on boundary component i of the given kind, as Regina
+    // numbers it; for an ideal component the corner is an ideal vertex.
+    template <int n>
+    Corner bdryCorner(const Triangulation<n>& tri, size_t reginaIdx) {
+        auto bc = tri.boundaryComponent(reginaIdx);
+        if (bc->isIdeal()) {
+            const auto& e = bc->vertex(0)->embedding(0);
+            return Corner(e.simplex()->index(), e.face());
+        }
+        const auto& e = bc->facet(0)->embedding(0);
+        return Corner(e.simplex()->index(), e.face() == 0 ? 1 : 0, e.face());
+    }
+
+    // Boundary components of each kind, numbered as CellularData does.
+    template <int n>
+    std::vector<size_t> bdryList(const Triangulation<n>& tri, bool ideal) {
+        std::vector<size_t> ans;
+        for (auto bc : tri.boundaryComponents())
+            if (bc->isIdeal() == ideal)
+                ans.push_back(bc->index());
+        return ans;
+    }
+
+    template <int n>
+    void checkPresentations(const Named<n>& m) {
+        SCOPED_TRACE(m.name);
+        CellularData cd(m.tri);
+        AbelianGroup h1 = m.tri.group().abelianisation();
+        for (Hcs hcs : wholeSystems) {
+            SCOPED_TRACE(hcsName(hcs));
+            const GroupPresentation* p = cd.groupPresentation(
+                PresLocator(hcs));
+            ASSERT_NE(p, nullptr);
+            EXPECT_EQ(p->abelianisation(), h1);
+            EXPECT_EQ(p->abelianisation(), *cd.unmarkedGroup(
+                CellularData::GroupLocator(1, CellularData::coVariant,
+                hcs, 0)));
+            // The same request, with the default corner spelled out, gives
+            // the same presentation.
+            int v0 = 0;
+            for (int a = 0; a <= n; ++a)
+                if (! m.tri.simplex(0)->vertex(a)->isIdeal()) {
+                    v0 = a;
+                    break;
+                }
+            EXPECT_EQ(cd.groupPresentation(PresLocator(hcs,
+                CellularData::whole_manifold, std::nullopt, Corner(0, v0))),
+                p);
+            // Another corner gives the same group.
+            const GroupPresentation* p2 = cd.groupPresentation(PresLocator(
+                hcs, CellularData::whole_manifold, std::nullopt,
+                Corner(m.tri.size() - 1, n)));
+            ASSERT_NE(p2, nullptr);
+            EXPECT_EQ(p2->abelianisation(), h1);
+            // Requests that make no sense.
+            EXPECT_EQ(cd.groupPresentation(PresLocator(hcs,
+                CellularData::whole_manifold, 0)), nullptr);
+            EXPECT_EQ(cd.groupPresentation(PresLocator(hcs,
+                CellularData::standard_boundary)), nullptr);
+            EXPECT_EQ(cd.groupPresentation(PresLocator(hcs,
+                CellularData::whole_manifold, std::nullopt,
+                Corner(m.tri.size(), 0))), nullptr);
+            EXPECT_EQ(cd.groupPresentation(PresLocator(hcs,
+                CellularData::whole_manifold, std::nullopt,
+                Corner(0, n + 1))), nullptr);
+        }
+        for (Hcs hcs : { CellularData::STD_REL_BDRY_coord,
+                CellularData::DUAL_REL_BDRY_coord,
+                CellularData::MIX_REL_BDRY_coord })
+            EXPECT_EQ(cd.groupPresentation(PresLocator(hcs)), nullptr);
+
+        for (bool ideal : { false, true }) {
+            auto kind = (ideal ? CellularData::ideal_boundary :
+                CellularData::standard_boundary);
+            std::vector<size_t> list = bdryList(m.tri, ideal);
+            for (Hcs hcs : bdrySystems) {
+                SCOPED_TRACE(hcsName(hcs));
+                bool avail = (hcs != CellularData::DUAL_BDRY_coord ||
+                    (! ideal && ! m.tri.isIdeal()));
+                for (size_t i = 0; i < list.size(); ++i) {
+                    SCOPED_TRACE(i);
+                    const GroupPresentation* p = cd.groupPresentation(
+                        PresLocator(hcs, kind, i));
+                    if (! avail) {
+                        EXPECT_EQ(p, nullptr);
+                        continue;
+                    }
+                    ASSERT_NE(p, nullptr);
+                    EXPECT_EQ(p->abelianisation(),
+                        reginaBdryHomology(m.tri, list[i], 1));
+                    EXPECT_EQ(p->abelianisation(), *cd.unmarkedGroup(
+                        CellularData::GroupLocator(1,
+                        CellularData::coVariant, hcs, 0, kind, i)));
+                    // An explicit corner on that component.
+                    Corner c = bdryCorner(m.tri, list[i]);
+                    const GroupPresentation* pc = cd.groupPresentation(
+                        PresLocator(hcs, kind, i, c));
+                    ASSERT_NE(pc, nullptr);
+                    EXPECT_EQ(pc->abelianisation(), p->abelianisation());
+                    // A corner of the wrong component.
+                    if (list.size() > 1) {
+                        Corner other = bdryCorner(m.tri,
+                            list[(i + 1) % list.size()]);
+                        EXPECT_EQ(cd.groupPresentation(PresLocator(hcs, kind,
+                            i, other)), nullptr);
+                    }
+                }
+                const GroupPresentation* only = cd.groupPresentation(
+                    PresLocator(hcs, kind));
+                if (list.size() == 1 && avail)
+                    EXPECT_EQ(only, cd.groupPresentation(
+                        PresLocator(hcs, kind, 0)));
+                else
+                    EXPECT_EQ(only, nullptr);
+                EXPECT_EQ(cd.groupPresentation(PresLocator(hcs, kind,
+                    list.size())), nullptr);
+            }
+        }
+    }
+
+    template <int n>
+    void checkWholeMaps(const Named<n>& m, Quotients& q) {
+        SCOPED_TRACE(m.name);
+        CellularData cd(m.tri);
+        // Two corners of the last simplex.
+        unsigned long s = m.tri.size() - 1;
+        Corner c1(s, 0), c2(s, n);
+        auto loc = [](Hcs h, const Corner& c) {
+            return PresLocator(h, CellularData::whole_manifold, std::nullopt,
+                c);
+        };
+        auto hom = [&](Hcs a, const Corner& ca, Hcs b, const Corner& cb) {
+            return cd.homGroupPresentation(HomPresLocator(loc(a, ca),
+                loc(b, cb)));
+        };
+        for (Hcs a : wholeSystems)
+            for (Hcs b : wholeSystems) {
+                SCOPED_TRACE(hcsName(a) + " -> " + hcsName(b));
+                const HomGroupPresentation* f = hom(a, c1, b, c1);
+                const HomGroupPresentation* g = hom(b, c1, a, c1);
+                ASSERT_NE(f, nullptr);
+                ASSERT_NE(g, nullptr);
+                EXPECT_TRUE(f->markedAbelianisation().isIsomorphism());
+                const auto& qa = q.of(f->domain());
+                const auto& qb = q.of(f->codomain());
+                EXPECT_TRUE(isHomInQuotients(*f, qb));
+                // The round trip is the identity.
+                EXPECT_TRUE(agreeInQuotients(f->domain().countGenerators(),
+                    [&](size_t i) { return g->evaluate(f->evaluate(i)); },
+                    [](size_t i) { return GroupExpression(i, 1); }, qa));
+                // The map between two corners of one simplex does not
+                // depend on the coordinate system it passes through.
+                const HomGroupPresentation* direct = hom(a, c1, b, c2);
+                ASSERT_NE(direct, nullptr);
+                const auto& qb2 = q.of(direct->codomain());
+                EXPECT_TRUE(isHomInQuotients(*direct, qb2));
+                for (Hcs mid : wholeSystems) {
+                    SCOPED_TRACE("via " + hcsName(mid));
+                    const HomGroupPresentation* f1 = hom(a, c1, mid, c1);
+                    const HomGroupPresentation* f2 = hom(mid, c1, mid, c2);
+                    const HomGroupPresentation* f3 = hom(mid, c2, b, c2);
+                    ASSERT_NE(f1, nullptr);
+                    ASSERT_NE(f2, nullptr);
+                    ASSERT_NE(f3, nullptr);
+                    EXPECT_TRUE(agreeInQuotients(
+                        f->domain().countGenerators(),
+                        [&](size_t i) { return direct->evaluate(i); },
+                        [&](size_t i) { return f3->evaluate(f2->evaluate(
+                            f1->evaluate(i))); }, qb2));
+                }
+            }
+        // Corners in different simplices are not comparable.
+        if (m.tri.size() > 1)
+            EXPECT_EQ(hom(CellularData::STD_coord, Corner(0, 0),
+                CellularData::DUAL_coord, Corner(1, 0)), nullptr);
+    }
+
+    template <int n>
+    void checkBdryMaps(const Named<n>& m, Quotients& q) {
+        SCOPED_TRACE(m.name);
+        CellularData cd(m.tri);
+        for (bool ideal : { false, true }) {
+            auto kind = (ideal ? CellularData::ideal_boundary :
+                CellularData::standard_boundary);
+            std::vector<size_t> list = bdryList(m.tri, ideal);
+            for (size_t i = 0; i < list.size(); ++i) {
+                SCOPED_TRACE(std::string(ideal ? "ideal " : "real ") +
+                    "component " + std::to_string(i));
+                Corner c = bdryCorner(m.tri, list[i]);
+                Corner cw(c.simplex, c.vertex);
+                std::vector<Hcs> bs;
+                for (Hcs h : bdrySystems)
+                    if (h != CellularData::DUAL_BDRY_coord ||
+                            (! ideal && ! m.tri.isIdeal()))
+                        bs.push_back(h);
+                auto bloc = [&](Hcs h) {
+                    return PresLocator(h, kind, i, c);
+                };
+                auto wloc = [&](Hcs h) {
+                    return PresLocator(h, CellularData::whole_manifold,
+                        std::nullopt, cw);
+                };
+                // Changes of coordinates on the boundary component.
+                for (Hcs a : bs)
+                    for (Hcs b : bs) {
+                        SCOPED_TRACE(hcsName(a) + " -> " + hcsName(b));
+                        const auto* f = cd.homGroupPresentation(
+                            HomPresLocator(bloc(a), bloc(b)));
+                        const auto* g = cd.homGroupPresentation(
+                            HomPresLocator(bloc(b), bloc(a)));
+                        ASSERT_NE(f, nullptr);
+                        ASSERT_NE(g, nullptr);
+                        EXPECT_TRUE(f->markedAbelianisation().
+                            isIsomorphism());
+                        EXPECT_TRUE(isHomInQuotients(*f,
+                            q.of(f->codomain())));
+                        EXPECT_TRUE(agreeInQuotients(
+                            f->domain().countGenerators(),
+                            [&](size_t j) {
+                                return g->evaluate(f->evaluate(j)); },
+                            [](size_t j) { return GroupExpression(j, 1); },
+                            q.of(f->domain())));
+                    }
+                // Inclusions into the whole manifold.  Their abelianisations
+                // agree with the inclusion on H_1.
+                const auto* h1incl = cd.homGroup(CellularData::HomLocator(
+                    CellularData::GroupLocator(1, CellularData::coVariant,
+                        CellularData::STD_BDRY_coord, 0, kind, i),
+                    CellularData::GroupLocator(1, CellularData::coVariant,
+                        CellularData::STD_coord, 0)));
+                ASSERT_NE(h1incl, nullptr);
+                for (Hcs a : bs)
+                    for (Hcs b : wholeSystems) {
+                        SCOPED_TRACE(hcsName(a) + " into " + hcsName(b));
+                        const auto* f = cd.homGroupPresentation(
+                            HomPresLocator(bloc(a), wloc(b)));
+                        ASSERT_NE(f, nullptr);
+                        // A range with no corner takes the domain's.
+                        EXPECT_EQ(cd.homGroupPresentation(HomPresLocator(
+                            bloc(a), PresLocator(b)))->codomain().str(),
+                            f->codomain().str());
+                        auto ab = f->markedAbelianisation();
+                        EXPECT_EQ(ab.kernel(), h1incl->kernel());
+                        EXPECT_EQ(ab.cokernel(), h1incl->cokernel());
+                        EXPECT_EQ(ab.image(), h1incl->image());
+                        const auto& qw = q.of(f->codomain());
+                        EXPECT_TRUE(isHomInQuotients(*f, qw));
+                        // Squares of inclusions and changes of coordinates
+                        // commute.
+                        for (Hcs a2 : bs)
+                            for (Hcs b2 : wholeSystems) {
+                                if (a2 == a && b2 == b)
+                                    continue;
+                                const auto* g1 = cd.homGroupPresentation(
+                                    HomPresLocator(bloc(a), bloc(a2)));
+                                const auto* g2 = cd.homGroupPresentation(
+                                    HomPresLocator(bloc(a2), wloc(b2)));
+                                const auto* g3 = cd.homGroupPresentation(
+                                    HomPresLocator(wloc(b2), wloc(b)));
+                                ASSERT_NE(g1, nullptr);
+                                ASSERT_NE(g2, nullptr);
+                                ASSERT_NE(g3, nullptr);
+                                EXPECT_TRUE(agreeInQuotients(
+                                    f->domain().countGenerators(),
+                                    [&](size_t j) { return f->evaluate(j); },
+                                    [&](size_t j) {
+                                        return g3->evaluate(g2->evaluate(
+                                            g1->evaluate(j))); },
+                                    qw)) << hcsName(a2) << " into "
+                                    << hcsName(b2);
+                            }
+                    }
+                // No maps from the whole manifold into a boundary component.
+                EXPECT_EQ(cd.homGroupPresentation(HomPresLocator(
+                    wloc(CellularData::STD_coord),
+                    bloc(CellularData::STD_BDRY_coord))), nullptr);
+            }
+        }
+    }
+
+    std::vector<Named<3>> pi1Cases3() {
+        std::vector<Named<3>> v;
+        v.push_back({ "Poincare", Example<3>::poincare() });
+        v.push_back({ "Weeks", Example<3>::weeks() });
+        v.push_back({ "L(7,2)", Example<3>::lens(7, 2) });
+        v.push_back({ "S2xS1", Example<3>::s2xs1() });
+        v.push_back({ "RP2xS1", Example<3>::rp2xs1() });
+        v.push_back({ "trefoil", Example<3>::trefoil() });
+        v.push_back({ "Gieseking", Example<3>::gieseking() });
+        v.push_back({ "ideal genus 2 handlebody",
+            Example<3>::idealGenusTwoHandlebody() });
+        for (auto& m : bounded3())
+            v.push_back(std::move(m));
+        return v;
+    }
+
+    std::vector<Named<4>> pi1Cases4() {
+        std::vector<Named<4>> v;
+        v.push_back({ "CP2", Example<4>::cp2() });
+        v.push_back({ "RP4", Example<4>::rp4() });
+        v.push_back({ "S3xS1", Example<4>::s3xs1() });
+        {
+            Triangulation<4> t = Example<4>::iBundle(Example<3>::poincare());
+            t.finiteToIdeal();
+            t.simplify();
+            v.push_back({ "Poincare x I, coned (ideal)", t });
+        }
+        for (auto& m : bounded4())
+            v.push_back(std::move(m));
+        return v;
+    }
+}
+
+TEST(CellularDataPi1Test, presentations3) {
+    for (const auto& m : pi1Cases3())
+        checkPresentations(m);
+}
+
+TEST(CellularDataPi1Test, presentations4) {
+    for (const auto& m : pi1Cases4())
+        checkPresentations(m);
+}
+
+TEST(CellularDataPi1Test, disconnected) {
+    Triangulation<3> t = Example<3>::poincare();
+    t.insertTriangulation(Example<3>::lst(3, 4));
+    CellularData cd(t);
+    for (Hcs hcs : wholeSystems)
+        EXPECT_EQ(cd.groupPresentation(PresLocator(hcs)), nullptr);
+    // The boundary torus is connected, so its group is defined; but it
+    // does not include into a connected manifold.
+    const GroupPresentation* p = cd.groupPresentation(PresLocator(
+        CellularData::STD_BDRY_coord, CellularData::standard_boundary));
+    ASSERT_NE(p, nullptr);
+    EXPECT_EQ(p->abelianisation(), AbelianGroup(2));
+    EXPECT_EQ(cd.homGroupPresentation(HomPresLocator(PresLocator(
+        CellularData::STD_BDRY_coord, CellularData::standard_boundary),
+        PresLocator(CellularData::STD_coord))), nullptr);
+}
+
+TEST(CellularDataPi1Test, mapsOfWholeManifolds3) {
+    Quotients q;
+    for (const auto& m : pi1Cases3())
+        checkWholeMaps(m, q);
+}
+
+TEST(CellularDataPi1Test, mapsOfWholeManifolds4) {
+    Quotients q;
+    for (const auto& m : pi1Cases4())
+        checkWholeMaps(m, q);
+}
+
+TEST(CellularDataPi1Test, mapsOfBoundaries3) {
+    Quotients q;
+    for (const auto& m : bounded3())
+        checkBdryMaps(m, q);
+}
+
+TEST(CellularDataPi1Test, mapsOfBoundaries4) {
+    Quotients q;
+    for (const auto& m : bounded4())
+        checkBdryMaps(m, q);
+}
+
+TEST(CellularDataPi1Test, quotientsDetectErrors) {
+    // The finite-quotient checks above can tell conjugation by a
+    // non-central element from the identity.
+    CellularData cd(Example<3>::figureEight());
+    const GroupPresentation* p = cd.groupPresentation(PresLocator(
+        CellularData::DUAL_coord));
+    ASSERT_NE(p, nullptr);
+    ASSERT_GT(p->countGenerators(), 0);
+    std::vector<Rep> reps = finiteQuotients(*p);
+    ASSERT_FALSE(reps.empty());
+    for (const auto& r : reps)
+        EXPECT_TRUE(isRep(*p, r));
+    bool found = false;
+    for (size_t x = 0; x < p->countGenerators() && ! found; ++x) {
+        auto conj = [&](size_t i) {
+            GroupExpression w(x, 1);
+            w.addTermLast(i, 1);
+            w.addTermLast(x, -1);
+            return w;
+        };
+        if (! agreeInQuotients(p->countGenerators(), conj,
+                [](size_t i) { return GroupExpression(i, 1); }, reps))
+            found = true;
+    }
+    EXPECT_TRUE(found);
 }

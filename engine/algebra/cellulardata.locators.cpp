@@ -196,23 +196,62 @@ void CellularData::FormLocator::writeTextShort(std::ostream&) const
 void CellularData::FormLocator::writeTextLong(std::ostream&) const
 {} // TODO
 
+// Corner
+CellularData::Corner::Corner(unsigned long useSimplex, int useVertex,
+        int useFacet) :
+    simplex(useSimplex), vertex(useVertex), facet(useFacet) {}
+
+void CellularData::Corner::writeTextShort(std::ostream& out) const
+{
+ out << "corner " << vertex << " of simplex " << simplex;
+ if (facet >= 0)
+   out << " in facet " << facet;
+}
+
 // groupPresLocator
 CellularData::GroupPresLocator::GroupPresLocator(
      submanifold_type ST, unsigned long CI ) :
  sub_man( ST ), component_index( CI ) {}
 
+CellularData::GroupPresLocator::GroupPresLocator(
+     homology_coordinate_system useHcs, submanifold_type ST,
+     std::optional<unsigned long> comp, std::optional<Corner> useCorner ) :
+ sub_man( ST ), component_index( 0 ), hcs( useHcs ), component( comp ),
+ corner( useCorner ) {}
+
 CellularData::GroupPresLocator::GroupPresLocator( 
      const GroupPresLocator &cloneMe ) :
- sub_man( cloneMe.sub_man ), component_index( cloneMe.component_index ) {}
+ sub_man( cloneMe.sub_man ), component_index( cloneMe.component_index ),
+ hcs( cloneMe.hcs ), component( cloneMe.component ),
+ corner( cloneMe.corner ) {}
 
 std::strong_ordering CellularData::GroupPresLocator::operator<=>(
         const GroupPresLocator& rhs) const {
-    return std::tie(sub_man, component_index) <=>
-        std::tie(rhs.sub_man, rhs.component_index);
+    return std::tie(sub_man, component_index, hcs, component, corner) <=>
+        std::tie(rhs.sub_man, rhs.component_index, rhs.hcs, rhs.component,
+            rhs.corner);
 }
 
 void CellularData::GroupPresLocator::writeTextShort(std::ostream& out) const
 {
+ if (hcs) {
+   switch (*hcs) {
+     case STD_coord: out << "Simplicial"; break;
+     case DUAL_coord: out << "Dual"; break;
+     case MIX_coord: out << "Mixed"; break;
+     case STD_BDRY_coord: out << "Simplicial boundary"; break;
+     case DUAL_BDRY_coord: out << "Dual boundary"; break;
+     case MIX_BDRY_coord: out << "Mixed boundary"; break;
+     default: out << "Unsupported coordinates"; break;
+   }
+   out << " Pi1";
+   if (sub_man == standard_boundary) out << ", standard boundary";
+   else if (sub_man == ideal_boundary) out << ", ideal boundary";
+   if (component) out << " component " << *component;
+   if (corner) { out << ", "; corner->writeTextShort(out); }
+   out << ".";
+   return;
+ }
  if (sub_man == standard_boundary) out<<"Standard boundary "<<
     component_index<<" component Pi1.";
  else  if (sub_man == ideal_boundary) out<<"Ideal boundary "<<
@@ -230,18 +269,34 @@ CellularData::HomGroupPresLocator::HomGroupPresLocator(
  inclusion_sub_man( ST ), subman_component_index( CI ) {}
 
 CellularData::HomGroupPresLocator::HomGroupPresLocator(
+    const GroupPresLocator& dom, const GroupPresLocator& ran ) :
+ inclusion_sub_man( whole_manifold ), subman_component_index( 0 ),
+ domain( dom ), range( ran ) {}
+
+CellularData::HomGroupPresLocator::HomGroupPresLocator(
      const HomGroupPresLocator &cloneMe ) :
  inclusion_sub_man( cloneMe.inclusion_sub_man ), 
- subman_component_index( cloneMe.subman_component_index ) {}
+ subman_component_index( cloneMe.subman_component_index ),
+ domain( cloneMe.domain ), range( cloneMe.range ) {}
 
 std::strong_ordering CellularData::HomGroupPresLocator::operator<=>(
         const HomGroupPresLocator& rhs) const {
-    return std::tie(inclusion_sub_man, subman_component_index) <=>
-        std::tie(rhs.inclusion_sub_man, rhs.subman_component_index);
+    return std::tie(inclusion_sub_man, subman_component_index, domain,
+            range) <=>
+        std::tie(rhs.inclusion_sub_man, rhs.subman_component_index,
+            rhs.domain, rhs.range);
 }
 
 void CellularData::HomGroupPresLocator::writeTextShort(std::ostream& out) const
 {
+ if (domain && range) {
+   out << "Map from [";
+   domain->writeTextShort(out);
+   out << "] to [";
+   range->writeTextShort(out);
+   out << "]";
+   return;
+ }
  if (inclusion_sub_man == ideal_boundary) out<<"Ideal component "<<
      subman_component_index<<" Pi1 inclusion.";
  else if (inclusion_sub_man == standard_boundary) out<<"Standard component "<<

@@ -709,26 +709,130 @@ public:
 
 
  /**
+  * A corner of a triangulation: a vertex of a top-dimensional simplex.
+  * Corners choose the base points of the fundamental groups computed by
+  * CellularData::groupPresentation() in the coordinate systems
+  * STD_coord, DUAL_coord, MIX_coord and their boundary versions.
+  *
+  * Every presentation built from the corner (s, v) has its base point
+  * in the simplex s: the vertex v of s in STD_coord (or, if that vertex
+  * is ideal, the point near it on the edge from v to vertex v+1 mod n+1
+  * of s), the barycentre of s in MIX_coord, and the dual vertex of s in
+  * DUAL_coord.  Since s is contractible, the paths inside s between
+  * these base points are unique up to homotopy, so the isomorphisms
+  * between the presentations (see CellularData::homGroupPresentation())
+  * are canonical.
+  *
+  * For a real boundary component, the base point must lie on the
+  * boundary: \a facet is a facet of s (not equal to \a vertex) that lies
+  * in that boundary component.  The base point is then the vertex v in
+  * STD_BDRY_coord, and the barycentre (or dual vertex) of that facet in
+  * MIX_BDRY_coord (or DUAL_BDRY_coord).  For an ideal boundary
+  * component, vertex v of s must be an ideal vertex of that component,
+  * and the base point is the point near it on the edge from v to v+1 mod
+  * n+1, in both STD_BDRY_coord and MIX_BDRY_coord.
+  */
+ struct Corner {
+   unsigned long simplex; // index of a top-dimensional simplex
+   int vertex;            // a vertex of that simplex, 0..n
+   int facet;             // a boundary facet of that simplex, or -1
+
+   /**
+    * Initialisation constructor.
+    *
+    * @param useSimplex the index of a top-dimensional simplex.
+    * @param useVertex a vertex of that simplex, between 0 and n.
+    * @param useFacet for a real boundary component, a facet of that
+    *   simplex in the boundary; -1 (the default) otherwise.  For a real
+    *   boundary component it may be left as -1, in which case the first
+    *   suitable facet of the simplex is used.
+    */
+   Corner(unsigned long useSimplex = 0, int useVertex = 0,
+          int useFacet = -1);
+
+   std::strong_ordering operator<=>(const Corner& rhs) const = default;
+   bool operator==(const Corner& rhs) const = default;
+
+   void writeTextShort(std::ostream& out) const;
+ };
+
+ /**
   * CellularData::groupPresentation requires a groupPresentationLocator as
   * an argument.
+  *
+  * There are two kinds of locator.  The legacy locators, made with the
+  * constructor that takes a submanifold_type first, describe the
+  * presentations built from the hybrid dual complex described at
+  * CellularData::groupPresentation(); their generators are the ones used
+  * by coverPresentation(), the wordles and the Alexander routines.
+  *
+  * The new locators, made with the constructor that takes a
+  * homology_coordinate_system first, ask for the fundamental group of
+  * the 2-skeleton of that cell decomposition: the generators are the
+  * 1-cells (in the chain complex indexing, each oriented as in the chain
+  * complex) that are not in a breadth-first maximal tree grown from the
+  * base point, and the relators are the boundaries of the 2-cells.  The
+  * coordinate systems allowed are STD_coord, DUAL_coord and MIX_coord
+  * (the whole manifold, which must be connected), and STD_BDRY_coord,
+  * DUAL_BDRY_coord and MIX_BDRY_coord (one boundary component).
   */
  struct GroupPresLocator {
    submanifold_type sub_man; // specify which submanifold
-   unsigned long component_index; // which component of the submanifold
+   unsigned long component_index; // legacy: which component of the submanifold
+   /**
+    * For the new locators: the coordinate system.  No value for the
+    * legacy locators.
+    */
+   std::optional<homology_coordinate_system> hcs;
+   /**
+    * For the new locators with a boundary coordinate system: the index
+    * of the boundary component, among those of kind \a sub_man (as in
+    * components()).  No value means the only boundary component of that
+    * kind (or, with whole_manifold, the only boundary component at
+    * all); if there is more than one, there is no fundamental group and
+    * the requests return null.
+    */
+   std::optional<unsigned long> component;
+   /**
+    * For the new locators: the corner that chooses the base point.  No
+    * value means the default corner: simplex 0 and its first vertex
+    * that is not ideal for the whole manifold, and the first facet of
+    * the boundary component (or the first corner at the ideal vertex)
+    * for a boundary component.
+    */
+   std::optional<Corner> corner;
 
    /**
-    *  Initialization constructor.
+    *  Initialization constructor for the legacy locators.
     *
     * @param ST submanfold type 
     * @param CI component index if appropriate
     */
    GroupPresLocator( submanifold_type ST, unsigned long CI=0 );
    /**
+    *  Initialization constructor for the new locators.
+    *
+    * @param useHcs the coordinate system: one of STD_coord, DUAL_coord,
+    *   MIX_coord, STD_BDRY_coord, DUAL_BDRY_coord or MIX_BDRY_coord.
+    * @param ST whole_manifold for STD_coord, DUAL_coord and MIX_coord.
+    *   For the boundary coordinate systems, standard_boundary or
+    *   ideal_boundary, or whole_manifold for the whole boundary.
+    * @param comp for the boundary coordinate systems, which boundary
+    *   component of kind \a ST; leave it out if there is only one.
+    * @param useCorner the corner that chooses the base point; leave it
+    *   out for the default.
+    */
+   GroupPresLocator( homology_coordinate_system useHcs,
+       submanifold_type ST = whole_manifold,
+       std::optional<unsigned long> comp = std::nullopt,
+       std::optional<Corner> useCorner = std::nullopt );
+   /**
     *  Copy constructor.
     *
     * @param cloneMe - the object to copy
     */
    GroupPresLocator( const GroupPresLocator &cloneMe );
+   GroupPresLocator& operator = ( const GroupPresLocator& ) = default;
    
    /**
     * Locators are totally ordered, so that they can be used as keys.
@@ -743,10 +847,24 @@ public:
  /**
   * CellularData::homGroupPresentation requires a 
   * homGroupPresentationLocator as an argument.
+  *
+  * The legacy locators, made with a submanifold_type, describe the
+  * inclusion of a boundary component in the legacy presentations.  The
+  * new locators, made from two new GroupPresLocator objects, describe
+  * the canonical map between the two presentations: either the identity
+  * of the manifold (or of a boundary component) written in two
+  * coordinate systems, or the inclusion of a boundary component in the
+  * manifold.  The base points of the two must lie in the same
+  * top-dimensional simplex; see Corner.
   */
  struct HomGroupPresLocator {
    submanifold_type inclusion_sub_man; // specify which submanifold
    unsigned long subman_component_index; // which component of the submanifold
+   /**
+    * For the new locators: the domain and range.  No value for the
+    * legacy locators.
+    */
+   std::optional<GroupPresLocator> domain, range;
 
    /**
     *  Initialization constructor.
@@ -757,11 +875,24 @@ public:
     */
    HomGroupPresLocator( submanifold_type ST, unsigned long CI=0 );
    /**
+    *  Initialization constructor for the new locators.
+    *
+    * @param dom a new locator (made with a homology_coordinate_system)
+    *   for the domain.
+    * @param ran a new locator for the range: the same submanifold as
+    *   \a dom, or the whole manifold if \a dom is a boundary
+    *   component.  If it has no corner, the corner of \a dom is used,
+    *   so that the map is canonical.
+    */
+   HomGroupPresLocator( const GroupPresLocator& dom,
+       const GroupPresLocator& ran );
+   /**
     *  Copy constructor.
     *
     * @param cloneMe - the object to copy. 
     */
    HomGroupPresLocator( const HomGroupPresLocator &cloneMe );
+   HomGroupPresLocator& operator = ( const HomGroupPresLocator& ) = default;
    
    /**
     * Locators are totally ordered, so that they can be used as keys.
@@ -1293,6 +1424,65 @@ private:
    void buildFundGrpPres() const;
 
    /**
+    * Internal data for the presentations of the new GroupPresLocator
+    * objects (the ones made with a coordinate system); see
+    * cellulardata.pi1.cpp.
+    *
+    * A Pi1Complex is the 2-skeleton of one of the cell decompositions
+    * STD_coord, DUAL_coord, MIX_coord, STD_BDRY_coord, DUAL_BDRY_coord
+    * or MIX_BDRY_coord, with its cells indexed as in the chain complex.
+    * Each 1-cell runs from its tail to its head, as oriented in the chain
+    * complex, and each 2-cell is given by a closed walk around its
+    * boundary: a sequence of (1-cell, +1 or -1).
+    */
+   struct Pi1Complex {
+       unsigned long nVertices = 0;
+       std::vector< std::pair< unsigned long, unsigned long > > edges;
+       std::vector< std::vector< std::pair< unsigned long, int > > > faces;
+   };
+   /**
+    * The presentation of the fundamental group of a Pi1Complex, or of
+    * one boundary component of it, from a breadth-first maximal tree
+    * grown from the base vertex.
+    */
+   struct Pi1Data {
+       homology_coordinate_system hcs;
+       Corner corner;          // the corner actually used
+       long comp;              // Regina's index of the boundary component,
+                               // or -1 for the whole manifold
+       unsigned long base;     // the base vertex
+       // Which cells belong to the boundary component (empty for all).
+       std::vector< char > vSel, eSel, fSel;
+       // For each vertex: the tree edge that reaches it from the base side,
+       // and the direction (+1 or -1) in which it is crossed going away
+       // from the base; (-1, 0) for the base and unselected vertices.
+       std::vector< std::pair< long, int > > parent;
+       std::vector< unsigned long > order; // the vertices in BFS order
+       std::vector< long > gen;            // each edge's generator, or -1
+       GroupPresentation pres;
+   };
+   mutable std::map< homology_coordinate_system, Pi1Complex > pi1Complexes;
+   // A presentation is stored under the locator it was requested with and
+   // under the one with its corner filled in; both share one Pi1Data.
+   mutable std::map< GroupPresLocator, std::shared_ptr<const Pi1Data> >
+       pi1Presentations;
+   template <int n> struct Pi1Impl;
+   /**
+    * The 2-complex of a coordinate system (built on first use), or null
+    * if that coordinate system has no such complex here.
+    */
+   const Pi1Complex* pi1Complex(homology_coordinate_system hcs) const;
+   /**
+    * The presentation data for a new GroupPresLocator, or null if the
+    * request is invalid.
+    */
+   const Pi1Data* pi1Data(const GroupPresLocator& g) const;
+   /**
+    * The homomorphism for a new HomGroupPresLocator, or null.
+    */
+   const HomGroupPresentation* pi1Hom(const HomGroupPresLocator& h) const;
+
+   /**
     * Internal routines that build the cup product
     * H^p x H^q --> H^{p+q} on the cochains of the MIX_coord (cubical)
     * decomposition.  See cellulardata.cup.cpp for the method.
@@ -1687,6 +1877,33 @@ public:
      *  There is the fundamental group of the entire manifold, and fundamental
      *  groups of the various boundary components.
      *
+     *  <b>New locators.</b>  For a locator made from a
+     *  homology_coordinate_system (see GroupPresLocator), this is the
+     *  fundamental group of the 2-skeleton of that cell decomposition of
+     *  the manifold (STD_coord, DUAL_coord or MIX_coord) or of one boundary
+     *  component (STD_BDRY_coord, DUAL_BDRY_coord or MIX_BDRY_coord),
+     *  based at the point that the locator's Corner picks.  The
+     *  generators are the 1-cells, in the order of the chain complex and
+     *  oriented as there, that are not in a breadth-first maximal tree
+     *  grown from the base point (inside the boundary component, for the
+     *  boundary coordinate systems).  The relators are the words read
+     *  around the 2-cells, with the tree deleted, cyclically reduced, and
+     *  with trivial relators dropped.  The presentation is not
+     *  simplified, so that each generator is still a 1-cell.  The maps
+     *  between these presentations are given by homGroupPresentation().
+     *
+     *  The answer is null if the request makes no sense: a manifold that
+     *  is not connected, a boundary component that does not exist, a
+     *  boundary coordinate system with no component index when there is
+     *  more than one boundary component of that kind, a corner in the
+     *  wrong place, DUAL_BDRY_coord for an ideal triangulation, or a
+     *  relative coordinate system.
+     *
+     *  <b>Legacy locators.</b>  For a locator made from a
+     *  submanifold_type, the presentation is built from the hybrid dual
+     *  complex below; its generators are the ones used by
+     *  coverPresentation(), the wordles and the Alexander routines.
+     *
      *  The fundamental groups are computed by first finding a maximal tree in 
      *  the dual 1-skeleton to the manifold.  Unlike Triangulation<3> and 
      *  Triangulation<4>'s maximal forest routines, this routine produces a 
@@ -1758,11 +1975,31 @@ public:
         const std::vector<std::vector<unsigned long>>& rep) const;
 
     /**
-     *  Describes the homomorphisms from the fundamental group of the boundary
-     *  components to the fundamental group of the manifold's components. This 
-     *  routine uses the dual cellular coordinates, constructing a maximal 
-     *  forest in the dual 1-skeleton which restricts to maximal forests in 
-     *  the boundary and ideal boundary components. 
+     *  Describes the homomorphisms between the presentations given by
+     *  groupPresentation().
+     *
+     *  <b>New locators.</b>  For a locator made from two new
+     *  GroupPresLocator objects, this is the canonical map between the two
+     *  presentations: a change of coordinates (the domain and range
+     *  describe the same manifold or boundary component), which is an
+     *  isomorphism and is returned with its inverse, or the inclusion of a
+     *  boundary component in the manifold.  Each map sends a 1-cell of the
+     *  domain to a cellular path in the range that is homotopic to it,
+     *  and joins the two base points by a path inside the simplex of
+     *  their common Corner (the range uses the domain's corner if it has
+     *  none).  Since that simplex is contractible, the maps are canonical:
+     *  composing the maps around any loop of coordinate systems with
+     *  corners in one simplex gives the identity.  The answer is null if
+     *  either presentation is, if the corners lie in different simplices,
+     *  or if there is no such map (for example, from the manifold to a
+     *  boundary component).
+     *
+     *  <b>Legacy locators.</b>  Describes the homomorphisms from the
+     *  fundamental group of the boundary components to the fundamental
+     *  group of the manifold's components. This routine uses the dual
+     *  cellular coordinates, constructing a maximal forest in the dual
+     *  1-skeleton which restricts to maximal forests in the boundary and
+     *  ideal boundary components.
      */
     const HomGroupPresentation* homGroupPresentation( 
             const HomGroupPresLocator &h_desc ) const;
@@ -1937,7 +2174,9 @@ inline CellularData::CellularData(const CellularData& g) :
         bdryCompKind(g.bdryCompKind),
         stdBdryCompRegina(g.stdBdryCompRegina),
         idBdryCompRegina(g.idBdryCompRegina),
-        bcLabel(g.bcLabel), icLabel(g.icLabel) {
+        bcLabel(g.bcLabel), icLabel(g.icLabel),
+        pi1Complexes(g.pi1Complexes),
+        pi1Presentations(g.pi1Presentations) {
     std::copy(g.numStandardCells, g.numStandardCells + 5, numStandardCells);
     std::copy(g.numDualCells, g.numDualCells + 5, numDualCells);
     std::copy(g.numMixCells, g.numMixCells + 5, numMixCells);
