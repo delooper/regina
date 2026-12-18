@@ -321,7 +321,7 @@ public:
  /**
   * The routine CellularData::stringInfo takes as input a StringRequest
   * This is a generic any-string-as-return-value routine.  One of the main
-  * requestable items is the Kawauch-Kojima classification of torsion linking
+  * requestable items is the Kawauchi-Kojima classification of torsion linking
   * forms, which we describe below. 
   *
   * Given a finite abelian group G, a torsion linking form is a symmetric 
@@ -334,7 +334,9 @@ public:
   * f_p induces a map
   * f_(p,k) : G_(p,k) x G_(p,k) --> Q/Z defined by 
   * f_(p,k)([x],[y]) = p^(k-1) f_p(x,y). 
-  * Fact: G_(p,k) is a vector space over Z_p. 
+  * Fact: G_(p,k) is a vector space over Z_p.
+  * Fact: f_(p,k) is nonsingular, and its isomorphism class does not depend
+  * on any choices.
   *
   * See Theorem 4.1 of Kawauchi and Kojima's paper 
   * "Algebraic classification of linking pairings on $3$-manifolds."  
@@ -347,58 +349,54 @@ public:
   */
  enum StringRequest {
  /**
-  * Returns the torsion form rank vector. This is one of the three 
-  * Kawauchi-Kojima invariants of a torsion linking form.  It is a notation 
-  * for the prime power decomposition of the torsion subgroup of H1.  
-  * Z_8 would be 2(0 0 1), Z_8 + Z_8 would be 2(0 0 2).  Z_12 would be
-  * 2(0 1) 3(1), etc.  It is a list consisting of p(a b c ... ) elements, 
-  * meaning the prime p appears in several ways: there are a summands of
-  *  Z_p, b of Z_{p^2}, c of Z_{p^3}, etc. 
-  * It can also be seen as the dimension over Z_(p^k) of G_(p,k) described 
-  * above.   This is orientation-independent, as it only depends on H1 of 
-  * the manifold. 
+  * Returns the torsion form rank vector: the invariants r^k_p of Kawauchi and
+  * Kojima, Section 1. It is a notation for the prime power decomposition of
+  * the torsion subgroup of H1. Z_8 would be 2(0 0 1), Z_8 + Z_8 would be
+  * 2(0 0 2), and Z_12 would be 2(0 1) 3(1). It is a list of elements
+  * p(a b c ...), meaning that there are a summands of Z_p, b of Z_{p^2}, c of
+  * Z_{p^3}, and so on. Equivalently, the kth entry for the prime p is r^k_p,
+  * the dimension over Z_p of G_(p,k). This is orientation-independent, as it
+  * only depends on H1 of the manifold.
   */
     TORFORM_powerdecomp,
  /**
-  * Returns the 2-torsion sigma vector.  This is an object that takes values 
-  * in the set {0,1,2,3,4,5,6,7,inf}, i.e. Z_8 \cup {inf}.  It is only relevant 
-  * if H1 has 2-torsion.  Torsion linking forms with only odd torsion are 
-  * classified by the power decomposition and the Legendre symbol vector.  
-  * This is the part of the classification of torsion linking forms due to 
-  * Kawauchi and Kojima. 
+  * Returns the 2-torsion sigma vector (sigma_1, ..., sigma_m), where 2^m is
+  * the largest power of 2 that is the order of an element of G; this is
+  * Definition 2.1 of Kawauchi and Kojima. Each sigma_k takes a value in
+  * Z_8 \cup {inf}. For k > m one always has sigma_k = 0, so these entries are
+  * omitted. Torsion linking forms with only odd torsion are classified by the
+  * rank vector and the Legendre symbol vector alone.
   *
-  * A characteristic element of f_(2,k) is an element q so that 
-  * f_(2,k)(q,x)=f_(2,k)(x,x) for all x in G_(2,k).  It's a fact that this 
-  * element exists and it is unique, so we denote it by c_(f,k).   
-  * If c_(f,k) is zero, we make the k-th element of the sigma string infinity. 
-  * Otherwise, consider the function q_k : G_2 / G_2,k--> Q/Z defined
-  * by q_k([x]) = 2^(k-1)f(x,x).  It's a fact that the sum 
+  * The characteristic element c_k of f_(2,k) (Definition 1.2) is the unique
+  * element of G_(2,k) with f_(2,k)(c_k, x) = f_(2,k)(x, x) for all x in
+  * G_(2,k). If c_k is non-zero, then sigma_k = inf. If c_k is zero, then the
+  * function q_k : G_2 / G_2,k --> Q/Z given by q_k([x]) = 2^(k-1) f(x,x) is
+  * well defined, and the Gauss sum
   *
-  *       GS_k := \Sum_{x in G_2/G_2,k} exp(2\pi iq_k(x))
+  *       GS_k := \Sum_{x in G_2/G_2,k} exp(2 \pi i q_k(x))
   *
-  * satisfies GS_k = |GS_k| e^{2 \pi i \sigma / 8} for some integer j.  This the 
-  * \sigma_k. 
+  * is non-zero and satisfies GS_k = |GS_k| e^{2 \pi i \sigma_k / 8}
+  * (Corollary 2.1); this integer sigma_k mod 8 is the kth entry.
   *
-  * Notice that under an orientation reversal, inf is fixed, but GS_k is 
-  * modified by conjugation, which on sigma is the involution 
-  * 0<->0, 1<->7, 2<->6, 3<->5, 4<->4. 
+  * Under an orientation reversal, inf is fixed but GS_k is replaced by its
+  * complex conjugate, so sigma_k becomes -sigma_k mod 8, i.e. 0<->0, 1<->7,
+  * 2<->6, 3<->5, 4<->4.
   */
     TORFORM_sigmastring,
  /**
-  * Returns the odd p-torsion Legendre symbol vector. This is the part of the 
-  * Kawauchi-Kojima classification that's due to Seifert.  If G_(p,k) is a 
-  * trivial group this is defined as zero, if G_(p,k) is non-trivial the idea 
-  * is to think of f_(p,k) as a symmetric bilinear form on G_(p,k).  Plugging 
-  * in a basis for G_(p,k) you get a square matrix whose entries are
-  * elements of Z_p.  We take the Legendre symbol of the determinant of this 
-  * matrix.  This is a number -1, 0 or 1.   You get 1 if the determinant is 
-  * a quadratic residue mod p (i.e. if its congruent mod p to the square of
-  * a non-zero integer), 0 if its congruent to 0 mod p,  and -1 otherwise, 
-  * sometimes called "a quadratic non-residue mod p". 
-  * We do this for all k so that Z_p^k is a subgroup of G. 
+  * Returns the odd p-torsion Legendre symbol vector: the invariants chi^k_p
+  * of Kawauchi and Kojima, Definition 1.1, which go back to Seifert. For each
+  * odd prime p dividing the order of G and each k from 1 up to the largest
+  * exponent of p, the nonsingular form f_(p,k) on the Z_p-vector space
+  * G_(p,k), read in Z_p via 1/p |--> 1, has a determinant that is non-zero
+  * mod p. The entry is the Legendre symbol of this determinant: 1 if it is a
+  * quadratic residue mod p and -1 if it is not. If G_(p,k) is trivial (no
+  * Z_{p^k} summands), the determinant of the empty matrix is 1, so the entry
+  * is 1; this is the convention needed by Proposition 5.1 (split linkings)
+  * and Corollary 5.1 (hyperbolic linkings).
   *
-  * Under an orientation reversal, at most the sign can change.  And it does 
-  * so by a factor of (-1)^{(p-1)rank(G_(p,k))/2}.  
+  * Under an orientation reversal, the kth entry is multiplied by
+  * (-1)^{(p-1) r^k_p / 2}.
   */
     TORFORM_legendresymbol,
  /**
@@ -417,20 +415,24 @@ public:
   */
  enum BoolRequest {
  /**
-  *  True if there is a Kawauchi-Kojima 2-torsion obstruction to the manifold 
-  * embedding in the 4-sphere.  This obstructs the punctured manifold from 
-  * embedding. 
+  *  True if there is a Kawauchi-Kojima 2-torsion obstruction to the manifold
+  * embedding in the 4-sphere, i.e., if 2^(k-1) f(x,x) is non-zero for some k
+  * and some x with 2^k x = 0 (Corollary 6.1).  This obstructs the punctured
+  * manifold from embedding.  Note that this has the opposite sense to
+  * BilinearForm::kkTwoTor().
   */
     TORFORM_KKtwoTor,
  /**
-  *  True if the torsion linking form is of hyperbolic type -- this means the 
-  * manifold is a candidate for embedding in the 4-sphere (or a 
-  * homology sphere).  False means the torsion linking form is an obstruction 
-  * to embedding.
+  *  True if the torsion linking form is of hyperbolic type, i.e., a block sum
+  * of forms with matrix ( 0 p^-k | p^-k 0 ) (Corollary 5.1).  This means the
+  * manifold is a candidate for embedding in the 4-sphere (or a
+  * homology sphere), by Lemma 6.1.  False means the torsion linking form is
+  * an obstruction to embedding.
   */
     TORFORM_hyp, 
  /**
-  * The form is split
+  * True if the torsion linking form is split, i.e., G has a direct summand H
+  * with H equal to its own orthogonal complement (Proposition 5.1).
   */
     TORFORM_split
   };
