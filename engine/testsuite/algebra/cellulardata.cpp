@@ -2263,6 +2263,26 @@ TEST(CellularDataTest, alexanderElementaryIdealsMV) {
     b.simplify();
     EXPECT_THROW(CellularData(b).alexanderElementaryIdeal(1, tiny),
         regina::UnsolvedCase);
+
+    // Every way of saturating gives the same ideals.  This is the
+    // complement of T(2,4) # T(2,4) # T(2,4), with mu = 4.
+    {
+        using Saturation = regina::GroebnerOptions::Saturation;
+        regina::GroebnerOptions product, each, fallback;
+        product.saturation = Saturation::Product;
+        each.saturation = Saturation::EachVariable;
+        fallback.saturationWorkLimit = 1;  // Product always gives way
+        CellularData cd(Triangulation<3>::fromIsoSig(
+            "pLLAwALQLwQceeefghijjkmmoooaimmafbivgkbbksb"));
+        for (size_t k = 1; k <= 2; ++k) {
+            LaurentIdealMV e = cd.alexanderElementaryIdeal(k, product);
+            EXPECT_FALSE(e.isZero()) << k;
+            EXPECT_FALSE(e.isUnit()) << k;
+            EXPECT_EQ(cd.alexanderElementaryIdeal(k), e) << k;
+            EXPECT_EQ(cd.alexanderElementaryIdeal(k, each), e) << k;
+            EXPECT_EQ(cd.alexanderElementaryIdeal(k, fallback), e) << k;
+        }
+    }
 }
 
 TEST(CellularDataTest, alexanderCaching) {

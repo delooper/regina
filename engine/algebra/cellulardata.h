@@ -1745,10 +1745,13 @@ public:
      *  The minors are computed with FLINT, after eliminating unit entries,
      *  and added in batches, skipping those already in the ideal.  The
      *  number of minors grows quickly with the size of the matrix; use
-     *  options.maxPairs to bound each Gröbner basis computation.
+     *  options.maxPairs or options.maxWork to bound each Gröbner basis
+     *  computation.  options.saturation says how each batch is saturated
+     *  (see LaurentIdealMV).
      *
      *  \exception FailedPrecondition H_1 is finite.
-     *  \exception UnsolvedCase options.maxPairs was reached.
+     *  \exception UnsolvedCase options.maxPairs or options.maxWork was
+     *  reached.
      */
     LaurentIdealMV alexanderElementaryIdeal(size_t k,
         const GroebnerOptions& options = GroebnerOptions()) const;

@@ -299,3 +299,53 @@ TEST(GroebnerTest, hardIdeal) {
         "1 0 0 1; 2118964239521 0 0 0;", "1 0 1 0; 1738378631224 0 0 0;",
         "1 1 0 0; 1830428523418 0 0 0;" }, 3));
 }
+
+TEST(GroebnerTest, saturationMethods) {
+    using Saturation = GroebnerOptions::Saturation;
+    GroebnerOptions product, each, fallback;
+    product.saturation = Saturation::Product;
+    each.saturation = Saturation::EachVariable;
+    // Auto, with a limit so low that Product always gives way.
+    fallback.saturationWorkLimit = 1;
+
+    // An ideal that is not saturated: (t1 t2 (t1 + 1), 3 t2^2) becomes
+    // (t1 + 1, 3) once t1 and t2 are units.
+    std::vector<LaurentMV> gens { parse("1 2 1; 1 1 1;", 2),
+        parse("3 0 2;", 2) };
+    auto expect = parseAll({ "3 0 0;", "1 1 0; 1 0 0;" }, 2);
+    EXPECT_EQ(LaurentIdealMV(2, gens).basis(), expect);
+    EXPECT_EQ(LaurentIdealMV(2, gens, product).basis(), expect);
+    EXPECT_EQ(LaurentIdealMV(2, gens, each).basis(), expect);
+    EXPECT_EQ(LaurentIdealMV(2, gens, fallback).basis(), expect);
+
+    // All methods agree on the random ideals.
+    for (size_t i = 0; i < fixtures.size(); ++i) {
+        SCOPED_TRACE_NUMERIC(i);
+        const Fixture& f = fixtures[i];
+        auto g = parseAll(f.gens, f.n);
+        LaurentIdealMV I(f.n, g, product);
+        EXPECT_EQ(LaurentIdealMV(f.n, g), I);
+        EXPECT_EQ(LaurentIdealMV(f.n, g, each), I);
+        EXPECT_EQ(LaurentIdealMV(f.n, g, fallback), I);
+    }
+
+    // If EachVariable reaches the caller's own limit as well, Auto
+    // gives up.
+    GroebnerOptions tiny;
+    tiny.maxWork = 1;
+    EXPECT_THROW(LaurentIdealMV(2, gens, tiny), regina::UnsolvedCase);
+}
+
+TEST(GroebnerTest, workLimit) {
+    // The ideal from hardIdeal: it needs far more than 1000 terms.
+    std::vector<LaurentMV> gens = parseAll({ "1 0 0 0;3 1 2 2;-3 2 1 0;",
+        "6 2 0 0;9 2 2 2;", "2 1 0 2;9 1 0 0;-3 2 1 2;",
+        "4 1 1 2;-4 2 0 1;-6 2 2 0;" }, 3);
+    GroebnerOptions opt;
+    opt.maxWork = 1000;
+    EXPECT_THROW(regina::strongGroebnerBasis(gens, 0, opt),
+        regina::UnsolvedCase);
+    opt.maxWork = 100000000;
+    EXPECT_EQ(regina::strongGroebnerBasis(gens, 0, opt),
+        regina::strongGroebnerBasis(gens));
+}
