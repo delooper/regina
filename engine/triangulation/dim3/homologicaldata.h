@@ -40,11 +40,13 @@
 #include "regina-core.h"
 #include "core/output.h"
 #include "algebra/markedabeliangroup.h"
+#include "algebra/torsionlinkingform.h"
 #include "maths/rational.h"
 #include "triangulation/dim3.h"
 #include <algorithm>
 #include <vector>
 #include <cstddef>
+#include <memory>
 #include <optional>
 
 ENSURE_ESSENTIAL_REGINA_HEADERS
@@ -63,12 +65,9 @@ namespace regina {
  * eulerCharManifold(), and markedHomology().
  *
  * The most important thing that HomologicalData adds is the ability to
- * work with the torsion linking form.  Be aware however that the code that
- * computes the torsion linking form includes some floating-point arithmetic,
- * and this could be subject to round-off error.  Such errors are not expected,
- * since the floating-point code is simply distinguishing different multiples
- * of a known irrational, but nevertheless these results should be considered
- * non-rigorous.
+ * work with the torsion linking form, which it builds as a
+ * TorsionLinkingForm; see torsionLinkingForm().  All of the
+ * Kawauchi-Kojima invariants are computed exactly.
  *
  * Currently, the information computed by HomologicalData includes:
  *
@@ -442,21 +441,12 @@ private:
     /** true when the torsionlinking form has been computed. */
     bool torsionFormComputed;
     /**
-     * This routine computes the H1 torsion linking form. It is only
-     * well-defined for orientable 3-manifolds, so don't bother calling
-     * this routine unless you know the manifold is orientable.
+     * This routine computes the H1 torsion linking form.  The form is
+     * only defined for orientable 3-manifolds; for a non-orientable
+     * manifold this routine records just the rank vector, which depends
+     * only on the group.
      *
-     * \pre The triangulation is of a connected orientable 3-manifold.
-     *
-     * \warning The code that computes the torsion linking form includes
-     * some floating-point arithmetic that could be subject to round-off error.
-     * Such errors are not expected, since this code is simply distinguishing
-     * different multiples of a known irrational; nevertheless, these
-     * results should at present be considered non-rigorous.
-     *
-     * \exception UnsolvedCase The torsion linking form could not be computed.
-     * This should be rare: the only way it can occur is during an internal
-     * rational-to-double conversion if the rational is out of range.
+     * \pre The triangulation is of a connected 3-manifold.
      */
     void computeTorsionLinkingForm();
     /**
@@ -466,51 +456,25 @@ private:
      *
      * \pre The triangulation is of a connected 3-manifold.
      *
-     * \warning The code that computes the torsion linking form includes
-     * some floating-point arithmetic that could be subject to round-off error.
-     * Such errors are not expected, since this code is simply distinguishing
-     * different multiples of a known irrational; nevertheless, these
-     * results should at present be considered non-rigorous.
-     *
-     * \exception UnsolvedCase The torsion linking form could not be computed.
-     * This should be rare: the only way it can occur is during an internal
-     * rational-to-double conversion if the rational is out of range.
+     * \exception UnsolvedCase The 2-primary part of H1 has an element
+     * of order greater than 2^24, and so the sigma vector is too expensive
+     * to compute.  See TorsionLinkingForm::sigmaVector().
      */
     void computeEmbeddabilityString();
 
-    /** the prime power decomposition of the torsion subgroup of H1
-        So if the invariant factors were 2,2,4,3,9,9,27,5,5, this would
-        be the list: (2, (1, 1, 2)), (3, (1, 2, 2, 3)), (5, (1, 1)) */
-    std::vector< std::pair< Integer, std::vector<unsigned long> > >
-        h1PrimePowerDecomp;
-    /** p-primary decomposition of the torsion linking form as needed to
-        construct the Kawauchi-Kojima invariants. */
-    std::vector<Matrix<Rational>> linkingFormPD;
-
-    /** True if torsion linking form is `hyperbolic`.   */
-    bool torsionLinkingFormIsHyperbolic;
-    /** True if torsion linking form is `split` */
-    bool torsionLinkingFormIsSplit;
-    /** True if torsion linking form satisfies the Kawauchi-Kojima 2-torsion
-        condition */
-    bool torsionLinkingFormSatisfiesKKtwoTorCondition;
-
-    /** 1 of 3 Kawauchi-Kojima invariants: this describes the rank of the
-        torsion subgroup of H1 */
-    std::vector< std::pair< Integer, std::vector< unsigned long > > > torRankV;
-    /** 2 of 3 Kawauchi-Kojima invariants: this is the sigma-invariant
-        of 2-torsion. */
-    std::vector< LargeInteger > twoTorSigmaV;
-    /** 3 of 3 Kawauchi-Kojima invariants: this is the Legendre symbol
-        invariant of odd torsion. */
-    std::vector< std::pair< Integer, std::vector< int > > > oddTorLegSymV;
-
-    /** string representing torRankV */
+    /** The torsion linking form on the torsion subgroup of H1.  This is
+        only computed for orientable manifolds. */
+    std::optional<TorsionLinkingForm> torsionForm_;
+    /** The rank vector of the torsion subgroup of H1, as described by
+        TorsionLinkingForm::rankVector().  This is computed for all
+        manifolds, orientable or not. */
+    TorsionLinkingForm::RankVector torRankV;
+    /** The rank vector in human-readable form. */
     std::string torsionRankString;
-    /** string representing twoTorSigmaV */
-    std::string torsionSigmaString;
-    /** string representing oddTorLegSymV */
-    std::string torsionLegendreString;
+    /** What the orientation-sensitive strings report for a
+        non-orientable manifold. */
+    inline static const std::string nonOrientable_ =
+        "manifold is non-orientable";
     /** comment on what kind of homology spheres the manifold may or may
         not embed in. */
     std::string embeddabilityString;
@@ -761,16 +725,6 @@ public:
      *
      * \pre The triangulation is of a connected orientable 3-manifold.
      *
-     * \warning The code that computes the torsion linking form includes
-     * some floating-point arithmetic that could be subject to round-off error.
-     * Such errors are not expected, since this code is simply distinguishing
-     * different multiples of a known irrational; nevertheless, these
-     * results should at present be considered non-rigorous.
-     *
-     * \exception UnsolvedCase The torsion linking form could not be computed.
-     * This should be rare: the only way it can occur is during an internal
-     * rational-to-double conversion if the rational is out of range.
-     *
      * \return the torsion form rank vector.
      */
     const std::vector< std::pair< Integer,
@@ -779,16 +733,6 @@ public:
      * Same as torsionRankVector() but returns as a human-readable string.
      *
      * \pre The triangulation is of a connected orientable 3-manifold.
-     *
-     * \warning The code that computes the torsion linking form includes
-     * some floating-point arithmetic that could be subject to round-off error.
-     * Such errors are not expected, since this code is simply distinguishing
-     * different multiples of a known irrational; nevertheless, these
-     * results should at present be considered non-rigorous.
-     *
-     * \exception UnsolvedCase The torsion linking form could not be computed.
-     * This should be rare: the only way it can occur is during an internal
-     * rational-to-double conversion if the rational is out of range.
      *
      * \return human-readable prime power factorization of the order of
      * the torsion subgroup of H1.
@@ -804,15 +748,12 @@ public:
      *
      * \pre The triangulation is of a connected orientable 3-manifold.
      *
-     * \warning The code that computes the torsion linking form includes
-     * some floating-point arithmetic that could be subject to round-off error.
-     * Such errors are not expected, since this code is simply distinguishing
-     * different multiples of a known irrational; nevertheless, these
-     * results should at present be considered non-rigorous.
+     * \exception UnsolvedCase The 2-primary part of H1 has an element
+     * of order greater than 2^24, and so the sigma vector is too expensive
+     * to compute.  See TorsionLinkingForm::sigmaVector().
      *
-     * \exception UnsolvedCase The torsion linking form could not be computed.
-     * This should be rare: the only way it can occur is during an internal
-     * rational-to-double conversion if the rational is out of range.
+     * If the manifold is non-orientable, or has boundary and a linking
+     * form that is singular on the 2-torsion, this returns an empty vector.
      *
      * \return the Kawauchi-Kojima sigma-vector.
      */
@@ -823,15 +764,9 @@ public:
      *
      * \pre The triangulation is of a connected orientable 3-manifold.
      *
-     * \warning The code that computes the torsion linking form includes
-     * some floating-point arithmetic that could be subject to round-off error.
-     * Such errors are not expected, since this code is simply distinguishing
-     * different multiples of a known irrational; nevertheless, these
-     * results should at present be considered non-rigorous.
-     *
-     * \exception UnsolvedCase The torsion linking form could not be computed.
-     * This should be rare: the only way it can occur is during an internal
-     * rational-to-double conversion if the rational is out of range.
+     * \exception UnsolvedCase The 2-primary part of H1 has an element
+     * of order greater than 2^24, and so the sigma vector is too expensive
+     * to compute.  See TorsionLinkingForm::sigmaVector().
      *
      * \return the Kawauchi-Kojima sigma-vector in human readable form.
      */
@@ -847,15 +782,9 @@ public:
      *
      * \pre The triangulation is of a connected orientable 3-manifold.
      *
-     * \warning The code that computes the torsion linking form includes
-     * some floating-point arithmetic that could be subject to round-off error.
-     * Such errors are not expected, since this code is simply distinguishing
-     * different multiples of a known irrational; nevertheless, these
-     * results should at present be considered non-rigorous.
-     *
-     * \exception UnsolvedCase The torsion linking form could not be computed.
-     * This should be rare: the only way it can occur is during an internal
-     * rational-to-double conversion if the rational is out of range.
+     * If the manifold is non-orientable, this returns an empty vector.
+     * If the manifold has boundary and its linking form is singular on
+     * the p-torsion, then the symbols for p are given as 0.
      *
      * \return the Legendre symbol vector associated to the torsion
      * linking form.
@@ -867,16 +796,6 @@ public:
      * human-readable string.
      *
      * \pre The triangulation is of a connected orientable 3-manifold.
-     *
-     * \warning The code that computes the torsion linking form includes
-     * some floating-point arithmetic that could be subject to round-off error.
-     * Such errors are not expected, since this code is simply distinguishing
-     * different multiples of a known irrational; nevertheless, these
-     * results should at present be considered non-rigorous.
-     *
-     * \exception UnsolvedCase The torsion linking form could not be computed.
-     * This should be rare: the only way it can occur is during an internal
-     * rational-to-double conversion if the rational is out of range.
      *
      * \return the Legendre symbol vector in human-readable form.
      */
@@ -896,15 +815,9 @@ public:
      *
      * \pre The triangulation is of a connected orientable 3-manifold.
      *
-     * \warning The code that computes the torsion linking form includes
-     * some floating-point arithmetic that could be subject to round-off error.
-     * Such errors are not expected, since this code is simply distinguishing
-     * different multiples of a known irrational; nevertheless, these
-     * results should at present be considered non-rigorous.
-     *
-     * \exception UnsolvedCase The torsion linking form could not be computed.
-     * This should be rare: the only way it can occur is during an internal
-     * rational-to-double conversion if the rational is out of range.
+     * \exception UnsolvedCase The 2-primary part of H1 has an element
+     * of order greater than 2^24, and so the sigma vector is too expensive
+     * to compute.  See TorsionLinkingForm::sigmaVector().
      *
      * \return \c true iff the torsion linking form is hyperbolic.
      */
@@ -914,15 +827,9 @@ public:
      *
      * \pre The triangulation is of a connected orientable 3-manifold.
      *
-     * \warning The code that computes the torsion linking form includes
-     * some floating-point arithmetic that could be subject to round-off error.
-     * Such errors are not expected, since this code is simply distinguishing
-     * different multiples of a known irrational; nevertheless, these
-     * results should at present be considered non-rigorous.
-     *
-     * \exception UnsolvedCase The torsion linking form could not be computed.
-     * This should be rare: the only way it can occur is during an internal
-     * rational-to-double conversion if the rational is out of range.
+     * \exception UnsolvedCase The 2-primary part of H1 has an element
+     * of order greater than 2^24, and so the sigma vector is too expensive
+     * to compute.  See TorsionLinkingForm::sigmaVector().
      *
      * \return \c true iff the linking form is split.
      */
@@ -937,16 +844,6 @@ public:
      * perhaps with boundary to embed in a homology 4-sphere.
      *
      * \pre The triangulation is of a connected orientable 3-manifold.
-     *
-     * \warning The code that computes the torsion linking form includes
-     * some floating-point arithmetic that could be subject to round-off error.
-     * Such errors are not expected, since this code is simply distinguishing
-     * different multiples of a known irrational; nevertheless, these
-     * results should at present be considered non-rigorous.
-     *
-     * \exception UnsolvedCase The torsion linking form could not be computed.
-     * This should be rare: the only way it can occur is during an internal
-     * rational-to-double conversion if the rational is out of range.
      *
      * \return \c true iff the form satisfies the 2-torsion
      * condition of Kawauchi-Kojima.
@@ -969,21 +866,30 @@ public:
      *
      * \pre The triangulation is of a connected 3-manifold.
      *
-     * \warning The code that computes the torsion linking form includes
-     * some floating-point arithmetic that could be subject to round-off error.
-     * Such errors are not expected, since this code is simply distinguishing
-     * different multiples of a known irrational; nevertheless, these
-     * results should at present be considered non-rigorous.
-     *
-     * \exception UnsolvedCase The torsion linking form could not be computed.
-     * This should be rare: the only way it can occur is during an internal
-     * rational-to-double conversion if the rational is out of range.
+     * \exception UnsolvedCase The 2-primary part of H1 has an element
+     * of order greater than 2^24, and so the sigma vector is too expensive
+     * to compute.  See TorsionLinkingForm::sigmaVector().
      *
      * \return a string giving a one-line description of what
      * is known about where this manifold embeds, based solely
      * on the manifold's homological data.
      */
     const std::string& embeddabilityComment();
+
+    /**
+     * Returns the torsion linking form on the torsion subgroup of H1,
+     * from which all of the Kawauchi-Kojima invariants above are read.
+     *
+     * The form is built on the dual cells: its generators are the
+     * torsion generators of dualHomology(1), in the same order.
+     *
+     * \pre The triangulation is of a connected 3-manifold.
+     *
+     * \return the torsion linking form, or \c null if the manifold is
+     * non-orientable.  The pointer remains valid for as long as this
+     * object exists and is not moved, swapped or assigned to.
+     */
+    const TorsionLinkingForm* torsionLinkingForm();
 };
 
 /**
@@ -1056,51 +962,56 @@ inline long int HomologicalData::eulerChar()
     return numDualCells[0]-numDualCells[1]+numDualCells[2]-numDualCells[3];
 }
 
-inline const std::vector< std::pair< Integer,
-std::vector< unsigned long > > >& HomologicalData::torsionRankVector()
-{
+inline const TorsionLinkingForm::RankVector&
+        HomologicalData::torsionRankVector() {
     computeTorsionLinkingForm();
     return torRankV;
 }
-inline const std::vector<LargeInteger>& HomologicalData::torsionSigmaVector()
-{
-    computeTorsionLinkingForm();
-    return twoTorSigmaV;
-}
-inline const std::vector< std::pair< Integer, std::vector< int > > >&
-HomologicalData::torsionLegendreSymbolVector()
-{
-    computeTorsionLinkingForm();
-    return oddTorLegSymV;
-}
 
-inline bool HomologicalData::formIsSplit()
-{
-    computeTorsionLinkingForm();
-    return torsionLinkingFormIsSplit;
-}
-inline bool HomologicalData::formSatKK()
-{
-    computeTorsionLinkingForm();
-    return torsionLinkingFormSatisfiesKKtwoTorCondition;
-}
-inline const std::string& HomologicalData::torsionRankVectorString()
-{
+inline const std::string& HomologicalData::torsionRankVectorString() {
     computeTorsionLinkingForm();
     return torsionRankString;
 }
 
-inline const std::string& HomologicalData::torsionSigmaVectorString()
-{
+inline const std::vector<LargeInteger>&
+        HomologicalData::torsionSigmaVector() {
+    static const std::vector<LargeInteger> none;
     computeTorsionLinkingForm();
-    return torsionSigmaString;
+    return torsionForm_ && torsionForm_->isNonsingular(2) ?
+        torsionForm_->sigmaVector() : none;
+}
+
+inline const std::string& HomologicalData::torsionSigmaVectorString() {
+    computeTorsionLinkingForm();
+    return torsionForm_ ? torsionForm_->sigmaString() : nonOrientable_;
+}
+
+inline const TorsionLinkingForm::LegendreVector&
+        HomologicalData::torsionLegendreSymbolVector() {
+    static const TorsionLinkingForm::LegendreVector none;
+    computeTorsionLinkingForm();
+    return torsionForm_ ? torsionForm_->legendreVector() : none;
 }
 
 inline const std::string&
-HomologicalData::torsionLegendreSymbolVectorString()
-{
+        HomologicalData::torsionLegendreSymbolVectorString() {
     computeTorsionLinkingForm();
-    return torsionLegendreString;
+    return torsionForm_ ? torsionForm_->legendreString() : nonOrientable_;
+}
+
+inline bool HomologicalData::formIsSplit() {
+    computeTorsionLinkingForm();
+    return torsionForm_ && torsionForm_->isSplit();
+}
+
+inline bool HomologicalData::formSatKK() {
+    computeTorsionLinkingForm();
+    return torsionForm_ && torsionForm_->satisfiesKKTwoTorsion();
+}
+
+inline const TorsionLinkingForm* HomologicalData::torsionLinkingForm() {
+    computeTorsionLinkingForm();
+    return torsionForm_ ? std::addressof(*torsionForm_) : nullptr;
 }
 
 inline const std::string& HomologicalData::embeddabilityComment()

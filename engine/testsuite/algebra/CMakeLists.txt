@@ -2,6 +2,7 @@
 SET ( FILES
   abeliangroup.cpp
   bilinearform.cpp
+  torsionlinkingform.cpp
   cellulardata.cpp
   covers.cpp
   groebner.cpp

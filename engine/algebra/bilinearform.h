@@ -46,6 +46,8 @@
 #include "maths/rational.h" 
 #include "maths/integer.h"
 #include "maths/primes.h"
+#include "algebra/torsionlinkingform.h"
+#include <optional>
 #include <algorithm>
 #include <map>
 #include <list>
@@ -81,22 +83,10 @@ class BilinearForm : public Output<BilinearForm> {
             /**< The codomain. */
 
         /**
-         * Cached Kawauchi-Kojima invariants for torsion linking forms.
-         * These are computed together, on demand, by computeKK().
+         * The torsion linking form, built on demand by
+         * torsionLinkingForm().
          */
-        mutable bool kkComputed_ { false };
-        mutable bool kkIsSplit_ { false };
-        mutable bool kkIsHyperbolic_ { false };
-        mutable bool kkTwoTorsion_ { false };
-        mutable std::string kkRank_;
-        mutable std::string kkSigma_;
-        mutable std::string kkLegendre_;
-
-        /**
-         * Computes and caches the Kawauchi-Kojima invariants, if this
-         * has not been done already.
-         */
-        void computeKK() const;
+        mutable std::optional<TorsionLinkingForm> kk_;
 
     public:
         /**
@@ -198,6 +188,21 @@ class BilinearForm : public Output<BilinearForm> {
         std::pair< bool, int > zFormType() const;
 
         /**
+         * Returns this form as a torsion linking form, from which all of the
+         * Kawauchi-Kojima invariants below are read.
+         *
+         * The pairing may be singular, as happens for the linking form
+         * of a 3-manifold with boundary; see
+         * TorsionLinkingForm::isNonsingular() for what is then defined.
+         *
+         * \pre ldomain() and rdomain() are the same finite group, and
+         * codomain() is cyclic.
+         *
+         * \exception InvalidArgument The pairing is not symmetric.
+         */
+        const TorsionLinkingForm& torsionLinkingForm() const;
+
+        /**
           * Kawauchi-Kojima torsion rank vector.
           *
           * Returns the torsion form rank vector: the invariants r^k_p of
@@ -288,8 +293,10 @@ class BilinearForm : public Output<BilinearForm> {
           * Kawauchi-Kojima 2-torsion test: true iff 2^(k-1) f(x,x) = 0 for
           * every k and every x with 2^k x = 0 (the condition of
           * Corollary 6.1, necessary for the punctured manifold to embed in
-          * S^4).  Equivalently, no sigma_k is inf.  Note that
-          * CellularData::boolInfo(TORFORM_KKtwoTor) has the opposite sense.
+          * S^4).  For a nonsingular form, equivalently, no sigma_k is inf.
+          * This is also defined for singular forms.  Note that
+          * CellularData::boolInfo(TORFORM_KKtwoTorObstruction) is its
+          * negation.
           */
         bool kkTwoTor() const;
 

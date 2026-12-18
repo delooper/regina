@@ -27,6 +27,7 @@ SET ( FILES
   laurentideal.cpp
   laurentmv.cpp
   groebner.cpp
+  torsionlinkingform.cpp
   )
 
 # Prepend folder name
@@ -48,5 +49,6 @@ if (${REGINA_INSTALL_DEV})
     homgrouppresentation.h
     markedabeliangroup.h
     laurentideal.h
+    torsionlinkingform.h
     DESTINATION "${PKGINCLUDEDIR}/algebra" COMPONENT Development)
 endif (${REGINA_INSTALL_DEV})

@@ -418,10 +418,10 @@ public:
   *  True if there is a Kawauchi-Kojima 2-torsion obstruction to the manifold
   * embedding in the 4-sphere, i.e., if 2^(k-1) f(x,x) is non-zero for some k
   * and some x with 2^k x = 0 (Corollary 6.1).  This obstructs the punctured
-  * manifold from embedding.  Note that this has the opposite sense to
-  * BilinearForm::kkTwoTor().
+  * manifold from embedding.  This is the negation of
+  * TorsionLinkingForm::satisfiesKKTwoTorsion().
   */
-    TORFORM_KKtwoTor,
+    TORFORM_KKtwoTorObstruction,
  /**
   *  True if the torsion linking form is of hyperbolic type, i.e., a block sum
   * of forms with matrix ( 0 p^-k | p^-k 0 ) (Corollary 5.1).  This means the
@@ -1409,6 +1409,16 @@ public:
      * it is, false if not, or if the request does not make sense.
      */
     bool torsionLinkingFormIsHyperbolic() const;
+
+    /**
+     * Returns the torsion linking form on the torsion subgroup of H_1,
+     * from which all of the Kawauchi-Kojima invariants can be read.
+     *
+     * Returns \c null if this was not built from a connected orientable
+     * 3-manifold triangulation.  The form is computed on demand and
+     * cached; the pointer remains valid for the lifetime of this object.
+     */
+    const TorsionLinkingForm* torsionLinkingForm() const;
 
     /**
      * Verifies that the maps used to define the various homology groups for 

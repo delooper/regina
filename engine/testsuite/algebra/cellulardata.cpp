@@ -1433,12 +1433,12 @@ TEST(CellularDataTest, boolInfo) {
         const auto* f = tlf(c);
         ASSERT_NE(f, nullptr);
         // The obstruction flag is the negation of kkTwoTor().
-        EXPECT_EQ(c.boolInfo(CD::TORFORM_KKtwoTor), ! f->kkTwoTor());
+        EXPECT_EQ(c.boolInfo(CD::TORFORM_KKtwoTorObstruction), ! f->kkTwoTor());
         EXPECT_EQ(c.boolInfo(CD::TORFORM_hyp), f->kkIsHyperbolic());
         EXPECT_EQ(c.boolInfo(CD::TORFORM_split), f->kkIsSplit());
         // ... and agrees with the embeddability string.
         std::string emb = c.stringInfo(CD::TORFORM_embinfo);
-        if (c.boolInfo(CD::TORFORM_KKtwoTor))
+        if (c.boolInfo(CD::TORFORM_KKtwoTorObstruction))
             EXPECT_NE(emb.find("once-punctured"), std::string::npos);
     }
     // A cyclic group of order 5 carries no hyperbolic form.
@@ -1446,7 +1446,7 @@ TEST(CellularDataTest, boolInfo) {
     // Not a closed orientable 3-manifold: every answer is false.
     for (const auto& c : { CD(Example<3>::rp2xs1()),
             CD(Example<4>::cp2()) }) {
-        EXPECT_FALSE(c.boolInfo(CD::TORFORM_KKtwoTor));
+        EXPECT_FALSE(c.boolInfo(CD::TORFORM_KKtwoTorObstruction));
         EXPECT_FALSE(c.boolInfo(CD::TORFORM_hyp));
         EXPECT_FALSE(c.boolInfo(CD::TORFORM_split));
     }

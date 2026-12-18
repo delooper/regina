@@ -29,12 +29,8 @@
  **************************************************************************/
 
 #include "maths/matrix.h"
-#include "maths/primes.h"
 #include "triangulation/dim3/homologicaldata.h"
-#include <list>
 #include <iostream>
-#include <numbers>
-#include <sstream>
 
 namespace regina {
 
@@ -95,19 +91,9 @@ void HomologicalData::swap(HomologicalData& other) noexcept {
     H1map_.swap(other.H1map_);
 
     std::swap(torsionFormComputed, other.torsionFormComputed);
-    h1PrimePowerDecomp.swap(other.h1PrimePowerDecomp);
-    linkingFormPD.swap(other.linkingFormPD);
-    std::swap(torsionLinkingFormIsHyperbolic,
-        other.torsionLinkingFormIsHyperbolic);
-    std::swap(torsionLinkingFormIsSplit, other.torsionLinkingFormIsSplit);
-    std::swap(torsionLinkingFormSatisfiesKKtwoTorCondition,
-        other.torsionLinkingFormSatisfiesKKtwoTorCondition);
+    torsionForm_.swap(other.torsionForm_);
     torRankV.swap(other.torRankV);
-    twoTorSigmaV.swap(other.twoTorSigmaV);
-    oddTorLegSymV.swap(other.oddTorLegSymV);
     torsionRankString.swap(other.torsionRankString);
-    torsionSigmaString.swap(other.torsionSigmaString);
-    torsionLegendreString.swap(other.torsionLegendreString);
     embeddabilityString.swap(other.embeddabilityString);
 }
 
@@ -174,9 +160,18 @@ void HomologicalData::writeTextShort(std::ostream& out) const {
     }
     if (torsionFormComputed) {
         if (first) first = false; else out << ", ";
-        out << "Torsion form rank = " << torsionRankString << ", "
-            << "sigma = " << torsionSigmaString << ", "
-            << "Legendre = " << torsionLegendreString;
+        out << "Torsion form rank = " << torsionRankString << ", sigma = ";
+        if (! torsionForm_)
+            out << nonOrientable_;
+        else {
+            try {
+                out << torsionForm_->sigmaString();
+            } catch (const UnsolvedCase&) {
+                out << "not computed (2-torsion too large)";
+            }
+        }
+        out << ", Legendre = " << (torsionForm_ ?
+            torsionForm_->legendreString() : nonOrientable_);
     }
     /*
     if (! embeddabilityString.empty()) {
@@ -1135,767 +1130,156 @@ void HomologicalData::computeBIncl() {
 
 
 void HomologicalData::computeTorsionLinkingForm() {
-    // Only do this if we haven't done it already.
     if (torsionFormComputed)
         return;
 
-    // dual h1 --> standard h1 isomorphism:
-    const HomMarkedAbelianGroup& h1CellApComputed(h1CellAp());
-    // min number of torsion gens:
-    unsigned long niv(dmHomology1_->countInvariantFactors());
-    // for holding prime decompositions.:
-    std::vector<std::pair<Integer, unsigned long> > tFac;
+    // The generators of the form are the torsion generators of the dual
+    // H1, which is where the intersection numbers below are taken.
+    const HomMarkedAbelianGroup& cellAp(h1CellAp()); // dual H1 -> std H1
+    const MarkedAbelianGroup& dualH1(*dmHomology1_);
+    const size_t n = dualH1.countInvariantFactors();
 
-    Integer tI;
+    std::vector<Integer> orders(n);
+    for (size_t i = 0; i < n; ++i)
+        orders[i] = dualH1.invariantFactor(i);
 
-
-    // step 1: go through H1 of the manifold, take prime power decomposition
-    //            of each summand.  building primePowerH1Torsion vector and
-    //            pTorsionH1Mat matrix...
-    //            also, we need to find the 2-chains bounding2c
-    //            boundary(bounding2c[i]) = orderinh1(pvList[i])*pvList[i]
-
-    std::vector<Integer> ppList; // prime power list
-    std::vector< std::pair<Integer, unsigned long> >
-        pPrList; // proper prime power list.
-    std::vector< Vector<Integer> > pvList; // list of vectors
-    // the above two lists will have the same length. for each i,
-    // pvList[i] will be a vector in the dual h1 homology chain complex, and
-    // ppList[i] will be its order.
-
-    unsigned long i, j, k, l;
-
-    for (i=0; i<niv; i++) {
-        tI = dmHomology1_->invariantFactor(i);
-        tFac = Primes::primePowerDecomp(tI);
-
-        for (j=0; j<tFac.size(); j++) {
-            pPrList.push_back(tFac[j]);
-            Integer fac1, fac2, fac1i, fac2i;
-
-            fac1 = tFac[j].first;
-            fac1.raiseToPower(tFac[j].second);
-            fac2 = tI;
-            fac2.divByExact(fac1);
-            // fac2's should be the denominators in the matrix...
-            fac2.gcdWithCoeffs( fac1, fac1i, fac2i ); // fac2i unneccessary..
-            // fac1i is the inverse of fac1 mod fac2
-            ppList.push_back( fac1 ); // record the order...
-            // now the corresponding vector...
-            // this will have to be fac1i * vector corresponding to
-            // invariantFactor(i).
-            Vector<Integer> tV = dmHomology1_->torsionRep(i);
-
-            for (k=0; k<tV.size(); k++) tV[k]=fac1i*fac2*tV[k];
-
-            pvList.push_back(tV);
-        }
-    }
-
-    // step1a: construct (2 2 4) (3 3 9 27) ... indexing of ppList, pvList, etc.
-    // the indexing will be as a list of pairs
-    // < prime, vector< pair< power, index> > >
-    // Use a list because we are continually inserting items in the middle.
-    std::list< std::pair< Integer,
-        std::vector<std::pair<unsigned long, unsigned long> > > > indexing;
-    // indexing[i] is the i-th prime in increasing order, the first bit is
-    // the prime, the 2nd bit is the vector list of powers, the power is an
-    // unsigned long, and its respective index in ppList and pvList is the
-    // 2nd bit...
-
-    for (i=0; i<pPrList.size(); i++) { 
-        // for each entry in pPrList, find its appropriate position in indexing.
-        // so this means comparing pPrList[i].first with all elts
-        // indexing[j].first and stopping at first >= comparison.
-
-        auto it1 = indexing.begin(); 
-        // now run up p until we either get to the end, or
-        // pPrList[i].first >= it1->first
-        auto il1 = indexing.end(); 
-        // the idea is that this while loop will terminate with il1 pointing
-        // to the right insertion location.
-        while ( it1 != indexing.end() ) {
-            if (pPrList[i].first <= it1->first) {
-                il1 = it1;
-                it1 = indexing.end();
-            }
-            if (it1 != indexing.end()) it1++;
-        }
-        // now do the same for the power... but we have to make a decision
-        // on whether to grow the
-        // indexing or not... we grow the indexing iff il1 == indexing.end() or
-        //         (pPrList[i].first > il1->first)
-        if (il1 == indexing.end()) {
-            indexing.insert( il1,
-                { pPrList[i].first, { { pPrList[i].second, i } } });
-        } else
-            if (pPrList[i].first < il1->first) {
-                indexing.insert( il1,
-                    { pPrList[i].first, { { pPrList[i].second, i } } });
-            } else {
-                // NOW we know this prime is already in the list, so we do
-                // the same search for the power...
-                auto it2 = il1->second.begin();
-                auto il2 = il1->second.end();
-                while ( it2 != il1->second.end() ) {
-                    // it2->first is the power, it2->second is the index.
-                    if (pPrList[i].second <= it2->first) {
-                        il2 = it2;
-                        it2 = il1->second.end();
-                    }
-                    if (it2 != il1->second.end()) it2++;
-                }
-                il1->second.insert(il2, std::make_pair( pPrList[i].second, i ));
-            }
-
-    }
-
-    // step 2: construct dual vectors
-    //           for every pvList vector, find corresponding standard vector.
-
-
-    MatrixInt standardBasis( numStandardCells[1], pvList.size() );
-    const MatrixInt& dualtostandard(h1CellApComputed.definingMatrix());
-
-    for (i=0; i<standardBasis.rows(); i++)
-        for (j=0; j<standardBasis.columns(); j++)
-            for (k=0; k<dualtostandard.columns(); k++)
-                standardBasis(i,j).addProduct(
-                    dualtostandard(i,k), pvList[j][k]);
-
-    // step 3: construct bounding classes
-    //           the j-th column of standardBasis, when multiplied by
-    //           ppList[j] bounds, so find a chain with that boundary and
-    //           put its info in a matrix.
-
-    auto [ON, R, Ri, C, Ci] = mHomology1_->n().smithCoB();
-    // boundingMat=R*(divide by ON diag, rescale(C*areboundariesM))
-    //                                             ---- stepa -----
-    //                  ---------------- stepb ---
-    //               ----stepc----
-    // first I guess we need to determine rank of ON?
-    MatrixInt areboundariesM( standardBasis );
-
-    for (i=0; i<standardBasis.rows(); i++)
-        for (j=0; j<standardBasis.columns(); j++)
-            areboundariesM(i,j) *= ppList[j];
-
-    MatrixInt stepa( areboundariesM.rows(), areboundariesM.columns() );
-    for (i=0; i<standardBasis.rows(); i++)
-        for (j=0; j<standardBasis.columns(); j++)
-            for (k=0; k<C.columns(); k++)
-                stepa(i,j) += C(i,k)*areboundariesM(k,j);
-
-    unsigned long rankON=0;
-    for (i=0; ((i<ON.rows()) && (i<ON.columns())); i++)
-        if (ON(i,i) != 0) rankON++;
-
-    MatrixInt stepb( R.columns(), stepa.columns() );
-
-    for (i=0; i<rankON; i++)
-        for (j=0; j<stepb.columns(); j++)
-            stepb(i,j) = stepa(i,j).divByExact(ON(i,i));
-
-    MatrixInt boundingMat( stepb.rows(), stepb.columns() );
-
-    for (i=0; i<stepb.rows(); i++)
-        for (j=0; j<stepb.columns(); j++)
-            for (k=0; k<R.columns(); k++)
-                boundingMat(i,j) += R(i,k)*stepb(k,j);
-
-    // step 4: intersect, construct matrix.
-
-    Matrix<Rational> torsionLinkingFormPresentationMat(
-        pvList.size(), pvList.size() );
-
-    // Dereference the SnapshotRef just once.
     const Triangulation<3>& tri(*tri_);
 
-    for (i=0; i<pvList.size(); i++)
-        for (j=0; j<pvList.size(); j++) {
-            for (k=0; k<dNBF.size(); k++) {
-                // we need to determine the sign of the intersection of
-                // boundingMat(k,i) * pvList[j][k]
-                // the denominator will be ppList[i]
-                //
-                // Computing the orientation of the intersection, ingredients:
-                //
-                // tetrahedra[?]->orientation() is +1 or -1 depending on if the
-                //   natural orientation agrees with the manifolds one or not.
-                //
-                // dual orientation of triangle points into some tetrahedron
-                //  given by triangle[?]->embedding(0) is a TriangleEmbedding<3>
-                //     triangle[]->embedding(0).tetrahedron() tet pointer
-                //     triangle[]->embedding(0).vertices() is a Perm
-                //
-                // triangles[dNBF[k]] is the triangle pointer of the dual 1-cell
+    if (! tri.isOrientable()) {
+        // There is no linking form, but the rank vector depends only on
+        // the group.  The diagonal form <1/n_i> is a convenient
+        // nonsingular form on the same group to read it from.
+        Matrix<Rational> diag(n, n);
+        for (size_t i = 0; i < n; ++i)
+            diag(i, i) = Rational(1) / Rational(orders[i]);
+        TorsionLinkingForm groupOnly(std::move(orders), std::move(diag));
+        torRankV = groupOnly.rankVector();
+        torsionRankString = groupOnly.rankString();
+        torsionFormComputed = true;
+        return;
+    }
 
-                // boundingMat is vectors in standard 2-complex so it has
-                // the same dimension as the standard 2-cells + ideal 2-cells,
-                // standard ones coming first.
-                // pvList is vectors in dual 1-cells
-                torsionLinkingFormPresentationMat(i,j) += Rational(
-                    boundingMat(dNBF[k],i) * pvList[j][k] * Integer(
-                        tri.triangle(dNBF[k])->embedding(0).
-                            tetrahedron()->orientation()*
-                        tri.triangle(dNBF[k])->embedding(0).
-                            vertices().sign()),
-                    ppList[i] );
-            }
-            Integer tN=torsionLinkingFormPresentationMat(i,j).numerator();
-            Integer tD=torsionLinkingFormPresentationMat(i,j).denominator();
-            auto [tQ, tR] = tN.divisionAlg(tD);
-            tN = tR.gcd(tD);
-            tR.divByExact(tN);
-            tD.divByExact(tN);
-            torsionLinkingFormPresentationMat(i,j)=Rational(tR,tD);
+    // Column j of dualGens is the j-th torsion generator, as a dual
+    // 1-chain; column j of stdGens is the same class as a standard 1-chain.
+    MatrixInt dualGens(numDualCells[1], n);
+    for (size_t j = 0; j < n; ++j) {
+        Vector<Integer> v = dualH1.torsionRep(j);
+        for (size_t k = 0; k < v.size(); ++k)
+            dualGens(k, j) = v[k];
+    }
+    MatrixInt targets = cellAp.definingMatrix() * dualGens;
+
+    // orders[j] times column j is a boundary.  Solve N x = target using
+    // the Smith normal form C N R = ON of the standard boundary map N.
+    for (size_t i = 0; i < targets.rows(); ++i)
+        for (size_t j = 0; j < n; ++j)
+            targets(i, j) *= orders[j];
+
+    auto [ON, R, Ri, C, Ci] = mHomology1_->n().smithCoB();
+    MatrixInt y = C * targets;
+    MatrixInt scaled(R.columns(), n);
+    for (size_t i = 0; i < ON.rows() && i < ON.columns() && ON(i, i) != 0;
+            ++i)
+        for (size_t j = 0; j < n; ++j)
+            scaled(i, j) = y(i, j).divExact(ON(i, i));
+    MatrixInt bounding = R * scaled; // standard 2-chains, one per column
+
+    // Each dual 1-cell k crosses the standard triangle dNBF[k] once; the
+    // sign of that crossing comes from the orientation of the
+    // tetrahedron that the triangle's dual edge points into.
+    std::vector<int> sign(dNBF.size());
+    for (size_t k = 0; k < dNBF.size(); ++k) {
+        const auto& emb = tri.triangle(dNBF[k])->embedding(0);
+        sign[k] = emb.tetrahedron()->orientation() * emb.vertices().sign();
+    }
+
+    // lk(g_i, g_j) = (bounding_i . g_j) / orders[i].
+    Matrix<Rational> gram(n, n);
+    for (size_t i = 0; i < n; ++i)
+        for (size_t j = 0; j < n; ++j) {
+            Integer meet; // zero
+            for (size_t k = 0; k < dNBF.size(); ++k)
+                if (sign[k] > 0)
+                    meet.addProduct(bounding(dNBF[k], i), dualGens(k, j));
+                else
+                    meet -= bounding(dNBF[k], i) * dualGens(k, j);
+            gram(i, j) = Rational(meet) / Rational(orders[i]);
         }
 
-    // Compute indexing.size() just once, since for std::list this might be
-    // a slow operation.
-    unsigned long indexingSize = indexing.size();
-    decltype(indexing.begin()) it1;
-
-    h1PrimePowerDecomp.resize(indexingSize);
-    linkingFormPD.resize(indexingSize);
-    for (i=0, it1 = indexing.begin(); it1 != indexing.end(); i++, it1++) {
-        h1PrimePowerDecomp[i].second.resize(it1->second.size());
-        h1PrimePowerDecomp[i].first = it1->first;
-
-        for (j=0; j<it1->second.size(); j++)
-            h1PrimePowerDecomp[i].second[j] = it1->second[j].first;
-
-        linkingFormPD[i] = Matrix<Rational>(it1->second.size(),
-                it1->second.size() );
-        for (j=0; j<it1->second.size(); j++)
-            for (k=0; k<it1->second.size(); k++)
-                linkingFormPD[i](j,k) = torsionLinkingFormPresentationMat(
-                    it1->second[j].second, it1->second[k].second);
-    }
-
-    // now we should implement the classification of these forms
-    // due to Seifert, Wall, Burger, Kawauchi, Kojima, Deloup:
-    // this will have 3 parts, first the rank vector will be a list
-    // n1 Z_p1^k1 + ... + nj Z_pj^kj which will be in lexicographically
-    // increasing order: first the p?'s then the k?'s.
-    // the 2nd part will be the 2-torsion sigma-vector:
-    // sigma_k for k=1,2,3,... these are fractions 0/8, ..., 7/8 or infinity.
-    // the 3rd part will be the odd p-torsion Legendre symbol data
-    // this will be in lexicographical increasing order, first
-    // by the prime, then by k \chi_p^k k=1,2,3,...
-
-    // CLASSIFICATION
-
-    // step 1: rank vectors (done)
-    //
-    // this will be a std::vector< std::pair< Integer,
-    //                                        std::vector< unsigned long > > >
-    // rankv[i].first is the prime, and rankv[i].second is the vector which
-    // lists the ranks
-    // ie: if rankv[i].first==3 then rankv[i].second=(0,1,0,2,0,1) means that
-    // there are no copies of Z_3, one copy of Z_9, no copies of Z_27 but two
-    // copies of Z_{3^4}, etc.
-
-    // std::vector< std::pair< Integer,
-    //     std::vector<std::pair<unsigned long, unsigned long> > > > indexing;
-    //                         prime        , list of (exponents, index)
-
-    torRankV.resize(indexingSize);
-    // std::vector< std::pair< Integer,
-    //     std::vector< unsigned long > > > torRankV(indexing.size());
-    // vector which lists the primes and the number of each power...
-    for (i=0, it1 = indexing.begin(); it1 != indexing.end(); i++, it1++) {
-        torRankV[i].first = it1->first;
-        torRankV[i].second.resize(
-            it1->second[it1->second.size()-1].first, 0);
-        for (j=0; j<it1->second.size(); j++) { 
-        // indexing[i].second[j] is a pair (order, index) where the order k
-        // indicates one copy of p^k where p==indexing[i].first.
-            torRankV[i].second[it1->second[j].first-1]++;
-        }
-    }
-
-
-    // step 2: KK 2-torsion invariant (need to implement)
-    //           *what is a smart way to implement the sigma invariant?*
-    //           I guess it should be of the form std::vector< int >
-    //           since it is only holding the reps 0,1,2,3,4,5,6,7 and inf.
-    //           inf we can represent by -1 or something? or we could use
-    //           and LargeInteger instead.
-    // decide on if there is 2-torsion...
-    Integer twoPow;
-    std::vector< Integer > groupV;
-    bool notatend;
-
-    unsigned long incind;
-    bool incrun;
-
-    std::vector< Integer > ProperPrimePower;
-
-    if (h1PrimePowerDecomp.size() > 0)
-        if (h1PrimePowerDecomp[0].first == Integer(2)) { 
-            // there is 2-torsion. now we put together the sigma vector
-            // twoTorSigmaV
-            // first initialize the length of twoTorSigmaV
-            twoTorSigmaV.resize(torRankV[0].second.size());
-
-            groupV.resize(h1PrimePowerDecomp[0].second.size(), Integer(0));
-
-            ProperPrimePower.resize( h1PrimePowerDecomp[0].second.size() );
-            for (i=0; i<ProperPrimePower.size(); i++) {
-                ProperPrimePower[i] = Integer(2);
-                ProperPrimePower[i].raiseToPower(h1PrimePowerDecomp[0].
-                    second[i] );
-            }
-
-            for (i=0; i<twoTorSigmaV.size(); i++) {
-                // now we construct the sum over the group of
-                // e^{ 2^{i+1} pi i form(x,x) } where x is a group element
-                // torRankV[0].second[0] through torRankV.second[size()-1]
-                // are the number of copies of
-                // Z_2 ... through Z_{2^size()}
-                // we need a loop that evaluates form(x,x) for all x in
-                // this group...
-                // the idea will be to have a start vector (0,0,...,0) and then
-                // increment it until at the end vector.  For this purpose it
-                // makes more sense to use the
-                // std::vector< std::pair< Integer,
-                //     std::vector<unsigned long> > > h1PrimePowerDecomp;
-                // as it's easier to work with.
-                // h1PrimePowerDecomp[0].first == 2
-                // so we just need to cycle through
-                // h1PrimePowerDecomp[0].second which is an increasing list
-                // of the powers of 2, ie: 2^i...
-
-                twoPow = 2;
-                twoPow.raiseToPower(i+1);
-
-                // TODO: We have a Cyclotomic class that can work with
-                // roots of unity using exact arithmetic.  Can this be
-                // used here?  It would be *very* nice not to have to
-                // put "not rigorous" caveats on these results.
-
-                long double xlD=0.0;
-                long double ylD=0.0;
-
-                // now start the sum through the group.
-                notatend=true;
-                while (notatend) {
-                    // compute twoPow * pi * form(x,x), reduce mod 1 then
-                    // call doubleApprox()
-                    // first we evaluate the form(x,x) for x==groupV.
-                    // the form is linkingformPD[0]
-                    Rational tSum; // init to 0
-                    for (j=0; j<linkingFormPD[0].rows(); j++)
-                        for (k=0; k<linkingFormPD[0].columns();
-                                k++)
-                            tSum += Rational(groupV[j]*groupV[k])*
-                                linkingFormPD[0](j,k);
-
-                    // reduce mod 1, then turn into a long double and
-                    // evaluate cos, sin
-                    Integer tN = tSum.numerator();
-                    Integer tD = tSum.denominator();
-                    auto [tQ, tR] = tN.divisionAlg(tD);
-                    long double tLD =
-                        (Rational(tR, tD) * twoPow).doubleApprox() *
-                        std::numbers::pi_v<long double>;
-                    // we ignore `inrange' parameter as the number is reduced
-                    // mod 1, so either way it is
-                    // returning essentially the correct number.
-                    xlD = xlD + cos(tLD);
-                    ylD = ylD + sin(tLD);
-                    // increment the groupV
-                    incind=0;
-                    incrun=true; // tells while loop to increment at incind
-
-                    while (incrun) {
-                        groupV[incind] = (groupV[incind] + 1)
-                            % ProperPrimePower[incind];
-                        if (groupV[incind] == 0) {
-                            incind++;
-                        } else {
-                            incrun=false;
-                        }
-                        if ( (incind == groupV.size()) && (incrun) ) {
-                            incrun=false;
-                            notatend=false;
-                        }
-                    }
-
-                }
-                // this sum is either zero or a multiple of e^{2pi i sigma /8}
-                // and we now we need to determine if (xlD,ylD) is 0 or
-                // nonzero with some sigma*2pi/8 angle...
-                if ( (xlD*xlD)+(ylD*ylD)<0.0000001 ) // this we accept as zero.
-                {
-                    twoTorSigmaV[i] = LargeInteger::infinity;
-                } else { // now we need to determine the sigma angle...
-                    // since it's all integer multiples of 2pi/8, we just
-                    // need to check for
-                    // xld==0, yld<>0, yld==0, xld<>0 and xld/yld=pm1
-                    if ( std::abs(xlD) < 0.001*std::abs(ylD) ) {
-                        if (ylD > 0.0) twoTorSigmaV[i]=2;
-                        else twoTorSigmaV[i]=6;
-                    } else
-                        if ( std::abs(ylD) < 0.001*std::abs(xlD) ) {
-                            if (xlD > 0.0) twoTorSigmaV[i]=0L;
-                            else twoTorSigmaV[i]=4;
-                        } else
-                            if (xlD/ylD > 0.0 ) {
-                                if (xlD > 0.0) twoTorSigmaV[i]=1;
-                                else twoTorSigmaV[i]=5;
-                            } else {
-                                if (xlD > 0.0) twoTorSigmaV[i]=7;
-                                else twoTorSigmaV[i]=3;
-                            }
-                }
-            }
-        }
-
-    // step 3: Seifert odd p-torsion legendre symbol invariant (done)
-    //           to do this I need to add a determinant to Matrix class
-    //           this invariant will be expressed as a
-    //           std::vector< std::pair< Integer, std::vector< int > > >
-    //           storing the odd prime, list of Legendre symbols -1, 0, 1.
-    //           one for each quotient up to p^k where k is the largest order of
-    //           p in the torsion subgroup.
-
-    unsigned long starti=0;
-    if (torRankV.size() > 0)
-        if (torRankV[0].first == Integer(2))
-            starti=1;
-    // this ensures we skip the 2-torsion
-    std::vector<int> tempa;
-    unsigned long curri;
-
-    for (i=starti; i<torRankV.size(); i++) // for each prime
-    {
-        tempa.resize(0);
-        curri=0;
-
-        // now we cut out the appropriate section of linkingFormPD[i]
-        // std::vector< std::pair< Integer,
-        //     std::vector< unsigned long > > > torRankV(indexing.size());
-        // starting at curri ending at torRankV[i].second[j]
-
-        for (j=0; j<torRankV[i].second.size(); j++)
-        // dimensions of p^{j+1} subspace
-        {
-            // initialize a torRankV[i].second[j] square matrix.
-            MatrixInt tempM(torRankV[i].second[j], torRankV[i].second[j]);
-
-            // tempM will be the torRankV[i].second[j] square submatrix
-            // starting at curri, multiplied by tI == p^j
-            tI = torRankV[i].first;
-            tI.raiseToPower(j+1);
-
-            for (k=0; k<torRankV[i].second[j]; k++)
-                for (l=0; l<torRankV[i].second[j]; l++)
-                    tempM(k,l) = (Rational(tI) *
-                        linkingFormPD[i](k+curri,l+curri)).numerator();
-
-            tempa.push_back( tempM.det().legendre(torRankV[i].first) );
-            // legendre symbol, compute and append to tempa
-            // compute determinant.
-
-            // increment curri
-            curri = curri + torRankV[i].second[j]; // crashes here.
-        }
-        oddTorLegSymV.emplace_back( torRankV[i].first, tempa );
-    }
-
-    // step 4: kk test for: split, hyperbolic, and the embeddability
-    //           2^k-torsion condition.
-
-    torsionLinkingFormIsSplit=true;
-    torsionLinkingFormIsHyperbolic=true;
-
-    starti=0;
-    if (torRankV.size() > 0)
-        if (torRankV[0].first == Integer(2))
-            starti=1;
-
-    for (i=0; i<torRankV.size(); i++)
-        for (j=0; j<torRankV[i].second.size(); j++)
-            if ( (torRankV[i].second[j] % 2) != 0 )
-                torsionLinkingFormIsSplit=false;
-    if (torsionLinkingFormIsSplit) {
-        for (i=0; i<oddTorLegSymV.size(); i++)
-            for (j=0; j<oddTorLegSymV[i].second.size(); j++) {
-                if ( ( (Integer(torRankV[i+starti].second[j])*
-                        (torRankV[i+starti].first - 1)) / 4 ) % 2 == 0 ) {
-                    if (oddTorLegSymV[i].second[j] != 1)
-                        torsionLinkingFormIsSplit=false;
-                } // does this know how to deal with .second[j]==0??
-                else {
-                    if (oddTorLegSymV[i].second[j] == 1)
-                        torsionLinkingFormIsSplit=false;
-                }
-            }
-    }
-    if (starti==1) {
-        // have 2-torsion: all the sigmas need to be 0 or inf.
-        for (i=0; i<twoTorSigmaV.size(); i++)
-            if ( (twoTorSigmaV[i]!=0) &&
-                    (twoTorSigmaV[i]!=LargeInteger::infinity) )
-                torsionLinkingFormIsSplit=false;
-    }
-
-    if (torsionLinkingFormIsSplit==false)
-        torsionLinkingFormIsHyperbolic=false;
-
-    if ( (torsionLinkingFormIsSplit) && (starti==1) ) {
-        torsionLinkingFormIsHyperbolic = true;
-        for (i=0; i<twoTorSigmaV.size(); i++)
-            if (twoTorSigmaV[i]!=0)
-                torsionLinkingFormIsHyperbolic=false;
-    }
-
-    Rational tRat;
-
-    torsionLinkingFormSatisfiesKKtwoTorCondition=true;
-    if (starti==1) {
-        // for each k need to compute 2^{k-1}*form(x,x) on all
-        // elements of order 2^k, check to see if it is zero.
-        // so this is not yet quite implemented, yet....
-        // std::vector< std::pair< Integer,
-        //     std::vector<unsigned long> > > h1PrimePowerDecomp;
-        // stored as list { (2, (1, 1, 2)), (3, (1, 2, 2, 3)), (5, (1, 1, 2)) }
-        //std::vector< Matrix<Rational> > linkingFormPD;
-        for (i=0; i<h1PrimePowerDecomp[0].second.size(); i++) {
-            // run down diagonal of linkingFormPD[0], for each (i,i) entry
-            // multiply it by 2^{h1PrimePowerDecomp[0].second[i]-1} check if
-            // congruent to zero. if not, trigger flag.
-            tI = Integer(2);
-            tI.raiseToPower(h1PrimePowerDecomp[0].second[i]-1);
-            tRat = Rational(tI) * linkingFormPD[0](i,i);
-            Integer tN = tRat.numerator();
-            Integer tD = tRat.denominator();
-            auto [tQ, tR] = tN.divisionAlg(tD);
-            if (tR != 0)
-                torsionLinkingFormSatisfiesKKtwoTorCondition=false;
-        }
-
-    }
-
-    torsionRankString.assign("");
-    if (torRankV.size()==0)
-        torsionRankString.append("no torsion");
-    else
-        for (i=0; i<torRankV.size(); i++) {
-            torsionRankString.append(torRankV[i].first.stringValue());
-            torsionRankString.append("(");
-            for (j=0; j<torRankV[i].second.size(); j++) {
-                torsionRankString.append(
-                    LargeInteger(torRankV[i].second[j]).stringValue() );
-                if (j < torRankV[i].second.size()-1)
-                    torsionRankString.append(" ");
-            }
-            torsionRankString.append(")");
-            if (i<(torRankV.size()-1))
-                torsionRankString.append(" ");
-        }
-
-    if (tri.isOrientable()) {
-        torsionSigmaString.assign("");
-        if (twoTorSigmaV.size()==0)
-            torsionSigmaString.append("no 2-torsion");
-        else
-            for (i=0; i<twoTorSigmaV.size(); i++) {
-                torsionSigmaString.append(twoTorSigmaV[i].stringValue());
-                if (i<(twoTorSigmaV.size()-1))
-                    torsionSigmaString.append(" ");
-            }
-    } else
-        torsionSigmaString.assign("manifold is non-orientable");
-
-    if (tri.isOrientable()) {
-        torsionLegendreString.assign("");
-        if (oddTorLegSymV.size()==0)
-            torsionLegendreString.append("no odd p-torsion");
-        else
-            for (i=0; i<oddTorLegSymV.size(); i++) {
-                torsionLegendreString.append(
-                    oddTorLegSymV[i].first.stringValue());
-                torsionLegendreString.append("(");
-                for (j=0; j<oddTorLegSymV[i].second.size(); j++) {
-                    torsionLegendreString.append( Integer(
-                        oddTorLegSymV[i].second[j]).stringValue());
-                    if (j<oddTorLegSymV[i].second.size()-1)
-                        torsionLegendreString.append(" ");
-                }
-                torsionLegendreString.append(")");
-                if (i<(oddTorLegSymV.size()-1))
-                    torsionLegendreString.append(" ");
-            }
-    } else
-        torsionLegendreString.append("manifold is non-orientable");
-
+    torsionForm_.emplace(std::move(orders), std::move(gram));
+    torRankV = torsionForm_->rankVector();
+    torsionRankString = torsionForm_->rankString();
     torsionFormComputed = true;
-} // end computeTorsionLinkingForm()
+}
+
+namespace {
+    /**
+     * Supplies detail::embeddabilityComment() with the facts it needs,
+     * computing each one only when the comment asks for it.
+     */
+    struct HomologicalEmbeddability {
+        HomologicalData& hd;
+        const Triangulation<3>& tri;
+        std::optional<HomologicalData> cover {};
+
+        bool isEmpty() const { return tri.isEmpty(); }
+        bool isOrientable() const { return tri.isOrientable(); }
+        bool hasBoundary() { return ! hd.bdryHomology(0).isTrivial(); }
+        bool torsionTrivial() {
+            return hd.dualHomology(1).countInvariantFactors() == 0;
+        }
+        bool isKnownSphere() const {
+            return tri.knowsSphere() && tri.isSphere();
+        }
+        bool h1Trivial() { return hd.dualHomology(1).isTrivial(); }
+        bool h1Finite() { return hd.dualHomology(1).rank() == 0; }
+        const TorsionLinkingForm& form() { return *hd.torsionLinkingForm(); }
+        bool bdryMapEpic() { return hd.bdryHomologyMap(1).isEpic(); }
+        bool bdryMapCokernelFinite() {
+            return hd.bdryHomologyMap(1).cokernel().rank() == 0;
+        }
+        unsigned long bdryComponents() { return hd.bdryHomology(0).rank(); }
+        unsigned long bdryH1Rank() { return hd.bdryHomology(1).rank(); }
+
+        HomologicalData& coverData() {
+            if (! cover)
+                cover.emplace(tri.doubleCover());
+            return *cover;
+        }
+        bool coverHasBoundary() {
+            return ! coverData().bdryHomology(0).isTrivial();
+        }
+        const TorsionLinkingForm& coverForm() {
+            return *coverData().torsionLinkingForm();
+        }
+    };
+}
 
 void HomologicalData::computeEmbeddabilityString() {
     // Only do this if we haven't done it already.
     if (! embeddabilityString.empty())
         return;
 
-    // Dereference the SnapshotRef just once.
-    const Triangulation<3>& tri(*tri_);
-
-    if (tri.isEmpty()) {
-        // special-case the empty triangulation
-        embeddabilityString = "Manifold is empty.";
-    } else if (tri.isOrientable()) {
-        // orientable -- we need the torsion linking form
-        computeTorsionLinkingForm();
-
-        if (bdryHomology(0).isTrivial()) {
-            // no boundary : orientable
-            if (torRankV.size()==0) {
-                // no torsion : no boundary, orientable
-                if (tri.knowsSphere() && tri.isSphere())
-                    embeddabilityString = "This manifold is S^3.";
-                else if (dualHomology(1).isTrivial())
-                    embeddabilityString = "Manifold is a homology 3-sphere.";
-                else
-                    embeddabilityString = "No information.";
-            } else {
-                // torsion : no boundary, orientable
-                if (!torsionLinkingFormSatisfiesKKtwoTorCondition)
-                    embeddabilityString =
-                        "This manifold, once-punctured, "
-                        "does not embed in a homology 4-sphere.";
-                else if (!torsionLinkingFormIsHyperbolic)
-                    embeddabilityString =
-                        "Does not embed in homology 4-sphere.";
-                else
-                    embeddabilityString = "The torsion linking form is "
-                        "of hyperbolic type.";
-                if (dualHomology(1).rank()==0)
-                    embeddabilityString += "  Manifold is a rational "
-                        "homology sphere.";
-            }
-        } else {
-            // boundary : orientable
-            if (torRankV.size()==0) {
-                // orientable with boundary, no torsion. We have no tests
-                // so far for checking if it embeds in a homology 4-sphere
-                // unless we implement the Kojima alexander polynomials.
-                // H1 map check... boundary map has full rank iff embeds in
-                // rational homology 3-sphere,
-                // boundary map epic iff embeds in homology 3-sphere
-                if (bdryHomologyMap(1).isEpic()) {
-                    embeddabilityString = "Embeds in a homology 3-sphere as a ";
-                    if (bdryHomology(1).rank() == 2*bdryHomology(0).rank()) {
-                        if (bdryHomology(0).rank()==1)
-                            embeddabilityString += "knot complement.";
-                        else
-                            embeddabilityString += "link complement.";
-                    } else {
-                        if (bdryHomology(1).rank() == 0)
-                            embeddabilityString += "ball complement.";
-                        else
-                            embeddabilityString += "graph complement.";
-                    }
-                } else if (bdryHomologyMap(1).cokernel().rank()==0) {
-                    embeddabilityString =
-                        "Embeds in a rational homology 3-sphere as a ";
-                    if (bdryHomology(1).rank() == 2*bdryHomology(0).rank() ) {
-                        if (bdryHomology(0).rank()==1)
-                            embeddabilityString += "knot complement.";
-                        else
-                            embeddabilityString += "link complement.";
-                    } else {
-                        if (bdryHomology(1).rank() == 0)
-                            embeddabilityString += "ball complement.";
-                        else
-                            embeddabilityString += "graph complement.";
-                    }
-                } else
-                    embeddabilityString =
-                        "Does not embed in a rational homology 3-sphere.";
-            } else {
-                // torsion : boundary, orientable
-                if (!torsionLinkingFormSatisfiesKKtwoTorCondition) {
-                    // two tor condition not satisfied
-                    if (bdryHomologyMap(1).isEpic())
-                        embeddabilityString =
-                            "Embeds in homology 3-sphere "
-                            "but not homology 4-sphere.";
-                    else if (bdryHomologyMap(1).cokernel().rank()==0)
-                        embeddabilityString =
-                            "Embeds in rational homology 3-sphere but not "
-                            "homology 4-sphere.";
-                    else
-                        embeddabilityString =
-                            "Does not embed in homology 3-sphere, "
-                            "nor homology 4-sphere.";
-                } else {
-                    // KK twotor condition satisfied...
-                    if (bdryHomologyMap(1).isEpic())
-                        embeddabilityString =
-                            "Embeds in homology 3-sphere.  "
-                            "KK 2-tor condition satisfied.";
-                    else if (bdryHomologyMap(1).cokernel().rank()==0)
-                        embeddabilityString =
-                            "Embeds in rational homology 3-sphere.  "
-                            "KK 2-tor condition satisfied.";
-                    else
-                        embeddabilityString =
-                            "Does not embed in homology 3-sphere.  "
-                            "KK 2-tor condition satisfied.";
-                 }
-            }
-        }
-    } else {
-        // triangulation is NOT orientable, therefore can not embed in any
-        // rational homology 3-sphere.  So we look at the orientation cover...
-        Triangulation<3> orTri = tri.doubleCover();
-        HomologicalData covHomol(orTri);
-        // break up into two cases, boundary and no boundary...
-        if (covHomol.bdryHomology(0).isTrivial()) {
-            // no boundary
-            if (covHomol.formIsHyperbolic())
-                embeddabilityString =
-                    "Orientation cover has hyperbolic torsion linking form.";
-            else
-                embeddabilityString = "Does not embed in homology 4-sphere.";
-        } else {
-            // boundary
-            if (covHomol.formSatKK())
-                embeddabilityString =
-                    "Orientation cover satisfies KK 2-torsion condition.";
-            else
-                embeddabilityString = "Does not embed in homology 4-sphere.";
-        }
-    }
+    HomologicalEmbeddability src { *this, *tri_ };
+    embeddabilityString = detail::embeddabilityComment(src);
 }
 
 bool HomologicalData::formIsHyperbolic() {
-    if (torsionFormComputed)
-        return torsionLinkingFormIsHyperbolic;
-
-    AbelianGroup h1 = tri_->homology();
-
-    unsigned long nif=h1.countInvariantFactors();
-    if (nif == 0)
-        return true;
-
-    if ((nif % 2) != 0)
-        return false;
-
-    // check invariant factors agree in pairs, if so call
-    // computeTorsionLinkingForm
-    for (unsigned long i=0;i<(nif/2);i++) {
-        if (h1.invariantFactor(2*i) < h1.invariantFactor((2*i)+1))
+    if (! torsionFormComputed) {
+        // A hyperbolic form lives on a group of the form A + A, i.e., one
+        // whose invariant factors agree in pairs.  Check this first, since
+        // it avoids building the form at all.
+        AbelianGroup h1 = tri_->homology();
+        unsigned long nif = h1.countInvariantFactors();
+        if (nif % 2 != 0)
             return false;
+        for (unsigned long i = 0; i < nif; i += 2)
+            if (h1.invariantFactor(i) != h1.invariantFactor(i + 1))
+                return false;
     }
-
     computeTorsionLinkingForm();
-    return torsionLinkingFormIsHyperbolic;
+    return torsionForm_ && torsionForm_->isHyperbolic();
 }
-
 
 } // namespace regina
 

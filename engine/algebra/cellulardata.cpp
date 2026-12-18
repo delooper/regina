@@ -1464,233 +1464,112 @@ LaurentIdeal CellularData::alexanderIdeal(unsigned long k) const
  return alexIdeal;
 }
 
+const TorsionLinkingForm* CellularData::torsionLinkingForm() const {
+    if (tri3 == nullptr || ! tri3->isOrientable() || ! tri3->isConnected())
+        return nullptr;
+    const BilinearForm* f = bilinearForm(FormLocator(torsionlinkingForm,
+        GroupLocator(1, coVariant, DUAL_coord, 0),
+        GroupLocator(1, coVariant, DUAL_coord, 0)));
+    return (f ? &f->torsionLinkingForm() : nullptr);
+}
+
+bool CellularData::torsionLinkingFormIsHyperbolic() const {
+    const TorsionLinkingForm* f = torsionLinkingForm();
+    return f && f->isHyperbolic();
+}
+
 namespace {
+    /**
+     * Supplies the facts that detail::embeddabilityComment() needs, for an
+     * orientable connected 3-manifold.
+     */
+    struct CellularEmbeddability {
+        const Triangulation<3>& tri;
+        const CellularData& cd;
+        const TorsionLinkingForm& tlf;
 
-std::string embeddabilityString(const Triangulation<3>* tri, 
-    const CellularData* cdat, const BilinearForm* tlf); // forward ref
+        using CD = CellularData;
 
+        const MarkedAbelianGroup& h1() const {
+            return *cd.markedGroup(CD::GroupLocator(1, CD::coVariant,
+                CD::STD_coord, 0));
+        }
+        const HomMarkedAbelianGroup& bdryMap() const {
+            return *cd.homGroup(CD::HomLocator(
+                CD::GroupLocator(1, CD::coVariant, CD::STD_BDRY_coord, 0),
+                CD::GroupLocator(1, CD::coVariant, CD::STD_coord, 0)));
+        }
+
+        bool isEmpty() const { return tri.countTetrahedra() == 0; }
+        bool isOrientable() const { return tri.isOrientable(); }
+        bool hasBoundary() const { return bdryComponents() > 0; }
+        bool torsionTrivial() const {
+            return h1().countInvariantFactors() == 0;
+        }
+        bool isKnownSphere() const {
+            return tri.knowsSphere() && tri.isSphere();
+        }
+        bool h1Trivial() const { return h1().isTrivial(); }
+        bool h1Finite() const { return h1().rank() == 0; }
+        const TorsionLinkingForm& form() const { return tlf; }
+        bool bdryMapEpic() const { return bdryMap().isEpic(); }
+        bool bdryMapCokernelFinite() const {
+            return bdryMap().cokernel().rank() == 0;
+        }
+        unsigned long bdryComponents() const {
+            return cd.components(CD::standard_boundary) +
+                cd.components(CD::ideal_boundary);
+        }
+        unsigned long bdryH1Rank() const {
+            return cd.markedGroup(CD::GroupLocator(1, CD::coVariant,
+                CD::STD_BDRY_coord, 0))->rank();
+        }
+        // Only used for non-orientable manifolds, which stringInfo()
+        // never passes here.
+        bool coverHasBoundary() const { return false; }
+        const TorsionLinkingForm& coverForm() const { return tlf; }
+    };
 }
 
 std::string CellularData::stringInfo( const StringRequest &s_desc ) const
-{ //TODO - this routine isn't complete yet. 
- std::string retval("Invalid request");
- const BilinearForm* torForm(nullptr);
- if ( ( (s_desc == TORFORM_powerdecomp) || 
-        (s_desc == TORFORM_sigmastring) || 
-        (s_desc == TORFORM_legendresymbol) || 
-        (s_desc == TORFORM_tests) || 
-        (s_desc == TORFORM_embinfo) ) &&
-        (tri3 != nullptr) &&
-        (tri3->isOrientable() ) &&
-        (tri3->isConnected() ) )
-  {
-   torForm = bilinearForm( FormLocator( torsionlinkingForm, 
-              GroupLocator( 1, coVariant, DUAL_coord, 0 ), 
-              GroupLocator( 1, coVariant, DUAL_coord, 0 ) ) );
-  }
- if (torForm != nullptr) 
- {
- if (s_desc == TORFORM_powerdecomp)
-  { retval = torForm->kkTorRank(); }
- else if (s_desc == TORFORM_sigmastring)
-  { retval = torForm->kkTorSigma(); }
- else if (s_desc == TORFORM_legendresymbol)
-  { retval = torForm->kkTorLegendre(); }
- else if (s_desc == TORFORM_tests)
-  { } // TODO ?? what is this again ??
- else if (s_desc == TORFORM_embinfo)
-  { retval = embeddabilityString( tri3.get(), this, torForm ); } }
-
- return retval;
+{
+    const TorsionLinkingForm* f = torsionLinkingForm();
+    if (! f)
+        return "Invalid request";
+    switch (s_desc) {
+        case TORFORM_powerdecomp:
+            return f->rankString();
+        case TORFORM_sigmastring:
+            return f->sigmaString();
+        case TORFORM_legendresymbol:
+            return f->legendreString();
+        case TORFORM_tests:
+            return std::string("Hyp ") + (f->isHyperbolic() ? "Yes" : "No") +
+                ", Split " + (f->isSplit() ? "Yes" : "No") +
+                ", KKObst " + (f->satisfiesKKTwoTorsion() ? "No" : "Yes");
+        case TORFORM_embinfo: {
+            CellularEmbeddability src { *tri3, *this, *f };
+            return detail::embeddabilityComment(src);
+        }
+    }
+    return "Invalid request";
 }
-
-namespace {
-// this routine computes a string describing embeddability of the manifold 
-// into S^4, it assumes cdat is derived from tri, and tlf is the torsion 
-// linking form for cdat.
-std::string embeddabilityString(const Triangulation<3>* tri, 
-    const CellularData* cdat,  const BilinearForm* tlf) {
-    // Only do this if we haven't done it already.
-    std::string retval;
-    unsigned long totbcomp( cdat->components(CellularData::standard_boundary) + 
-                            cdat->components(CellularData::ideal_boundary) );
-
-    if (tri->countTetrahedra() == 0)
-      return std::string("Manifold is empty.");
-    
-   const MarkedAbelianGroup* homol( cdat->markedGroup( 
-        CellularData::GroupLocator(1, CellularData::coVariant, 
-                                       CellularData::STD_coord, 0 )
-        ) );
-
-
-    if (tri->isOrientable())
-      { // orientable -- we need the torsion linking form
-
-        if (totbcomp==0) 
-        { // no boundary : orientable
-            if (homol->countInvariantFactors()==0) 
-            { // no torsion : no boundary, orientable
-                if (tri->knowsSphere() && tri->isSphere())
-                    retval = "This manifold is S^3.";
-                else if (homol->isTrivial())
-                    retval = "Manifold is a homology 3-sphere.";
-                else
-                    retval = "No information.";
-            } // no torsion : no boundary, orientable 
-            else 
-            {// torsion : no boundary, orientable
-                if (!tlf->kkTwoTor())
-                    retval =
-                        "This manifold, once-punctured, "
-                        "does not embed in a homology 4-sphere.";
-                else if (!tlf->kkIsHyperbolic())
-                    retval =
-                        "Does not embed in homology 4-sphere.";
-                else
-                    retval = "The torsion linking form is "
-                        "of hyperbolic type.";
-                if (homol->rank()==0)
-                    retval += "  Manifold is a rational "
-                        "homology sphere.";
-            } // torsion : no boundary, orientable
-        } // no boundary : orientable
-        else 
-        { // boundary : orientable
-         const HomMarkedAbelianGroup bhomolMap( *cdat->homGroup( 
-          CellularData::HomLocator( CellularData::GroupLocator( 1,
-           CellularData::coVariant, CellularData::STD_BDRY_coord, 0),
-           CellularData::GroupLocator( 1, CellularData::coVariant,
-           CellularData::STD_coord, 0) ) ) );
-
-         const MarkedAbelianGroup bhomol( *cdat->markedGroup( 
-          CellularData::GroupLocator( 1, CellularData::coVariant,
-           CellularData::STD_BDRY_coord, 0) ) );
-
-         if (homol->countInvariantFactors()==0)   
-          {
-           // orientable with boundary, no torsion. We have no tests
-           // so far for checking if it embeds in a homology 4-sphere
-           // unless we implement the Kojima alexander polynomials.
-           // H1 map check... boundary map has full rank iff embeds in
-           // rational homology 3-sph
-           // boundary map epic iff embeds in homology 3-sphere
-           if (bhomolMap.isEpic())
-            {
-             retval = "Embeds in a homology 3-sphere as a ";
-             if (bhomol.rank() == 2*totbcomp)
-              {
-               if (totbcomp==1) retval += "knot complement.";
-               else retval += "link complement.";
-              }
-             else
-              {
-               if (bhomol.rank() == 0) retval += "ball complement.";
-               else retval += "graph complement.";
-              }
-            }
-           else if (bhomolMap.cokernel().rank()==0)
-            {
-             retval = "Embeds in a rational homology 3-sphere as a ";
-             if (bhomol.rank() == 2*totbcomp )
-              {
-               if (totbcomp==1) retval += "knot complement.";
-               else retval += "link complement.";
-              }
-             else
-              {
-               if (bhomol.rank() == 0) retval += "ball complement.";
-               else retval += "graph complement.";
-              }
-            } 
-           else
-             retval = "Does not embed in a rational homology 3-sphere.";
-          } // no torsion : boundary, orientable
-         else
-          { // torsion : boundary, orientable
-           if (!tlf->kkTwoTor())
-            { // two tor condition not satisfied
-             if (bhomolMap.isEpic())
-              retval = "Embeds in homology 3-sphere "
-                       "but not homology 4-sphere.";
-             else if (bhomolMap.cokernel().rank()==0)
-               retval = "Embeds in rational homology 3-sphere but not "
-                        "homology 4-sphere.";
-             else retval = "Does not embed in homology 3-sphere, "
-                           "nor homology 4-sphere.";
-            }
-           else
-            { // KK twotor condition satisfied...
-             if (bhomolMap.isEpic())
-              retval = "Embeds in homology 3-sphere.  "
-                       "KK 2-tor condition satisfied.";
-             else if (bhomolMap.cokernel().rank()==0)
-              retval = "Embeds in rational homology 3-sphere.  "
-                       "KK 2-tor condition satisfied.";
-             else 
-              retval = "Does not embed in homology 3-sphere.  "
-                       "KK 2-tor condition satisfied.";
-            }
-          } // torsion : boundary, orientable
-        } // boundary : orientable 
-     } // end orientable 
-     else 
-     { // triangulation is NOT orientable, therefore can not embed
-       // in any rational homology 3-sphere.  So we look at the
-       // orientation cover...
-       Triangulation<3> orTri = tri->doubleCover();
-       CellularData covHomol( orTri );
-       const BilinearForm* covForm( covHomol.bilinearForm( 
-         CellularData::FormLocator(
-         CellularData::torsionlinkingForm, 
-         CellularData::GroupLocator( 1, CellularData::coVariant, 
-            CellularData::STD_coord, 0),
-         CellularData::GroupLocator( 1, CellularData::coVariant, 
-            CellularData::STD_coord, 0) ) ) );
-
-       // break up into two cases, boundary and no boundary...
-       if (covHomol.components(CellularData::standard_boundary)+
-           covHomol.components(CellularData::ideal_boundary)==0)
-         { // no boundary
-          if (covForm->kkIsHyperbolic())
-          retval = "Orientation cover has hyperbolic"
-                   " torsion linking form.";
-          else
-            retval = "Does not embed in homology 4-sphere.";
-         }
-        else
-         {// boundary
-          if (covForm->kkTwoTor())
-            retval = "Orientation cover satisfies"
-                     " KK 2-torsion condition.";
-          else
-            retval = "Does not embed in homology 4-sphere.";
-         }
-     }
-  return retval;
-} // end embeddabilityString()
-
-} // end unnamed namespace
 
 bool CellularData::boolInfo( const BoolRequest &b_desc) const
 {
- // The same torsion linking form that stringInfo() uses.
- if ( (tri3 == nullptr) || (!tri3->isOrientable()) || 
-      (!tri3->isConnected()) ) return false;
- const BilinearForm* torForm = bilinearForm( FormLocator( torsionlinkingForm, 
-              GroupLocator( 1, coVariant, DUAL_coord, 0 ), 
-              GroupLocator( 1, coVariant, DUAL_coord, 0 ) ) );
- if (torForm == nullptr) return false;
- switch (b_desc) {
-  // kkTwoTor() is true when the Kawauchi-Kojima 2-torsion condition 
-  // holds, that is, when there is *no* obstruction.
-  case TORFORM_KKtwoTor: return !torForm->kkTwoTor();
-  case TORFORM_hyp: return torForm->kkIsHyperbolic();
-  case TORFORM_split: return torForm->kkIsSplit();
- }
- return false;
+    const TorsionLinkingForm* f = torsionLinkingForm();
+    if (! f)
+        return false;
+    switch (b_desc) {
+        case TORFORM_KKtwoTorObstruction:
+            return ! f->satisfiesKKTwoTorsion();
+        case TORFORM_hyp:
+            return f->isHyperbolic();
+        case TORFORM_split:
+            return f->isSplit();
+    }
+    return false;
 }
-// eventually we can have a tribool routine as well...
 
 std::vector< bool > CellularData::stiefel_whitney( unsigned long i ) const
 {

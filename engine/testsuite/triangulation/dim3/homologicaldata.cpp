@@ -28,14 +28,20 @@
  *                                                                        *
  **************************************************************************/
 
+#include <numeric>
+#include "algebra/cellulardata.h"
 #include "triangulation/dim3.h"
 #include "triangulation/dim3/homologicaldata.h"
 #include "triangulation/example3.h"
 
 #include "testhelper.h"
 
+using regina::CellularData;
 using regina::Example;
 using regina::HomologicalData;
+using regina::Integer;
+using regina::Rational;
+using regina::TorsionLinkingForm;
 using regina::Triangulation;
 
 struct TestCase {
@@ -236,7 +242,11 @@ TEST_F(HomologicalDataTest, torsionSigmaVector) {
     EXPECT_EQ(norA.data.torsionSigmaVectorString(),
         "manifold is non-orientable");
     EXPECT_EQ(s028.data.torsionSigmaVectorString(), "7 7 7 inf");
-    EXPECT_EQ(s955.data.torsionSigmaVectorString(), "inf 0");
+    // s955 has H1 = Z + Z_20 and a linking form <9/10> that is singular on
+    // the 2-torsion, so sigma is undefined (it used to be reported as
+    // "inf 0", from the same formula applied to a singular form).
+    EXPECT_EQ(s955.data.torsionSigmaVectorString(),
+        "2-primary part is singular");
     EXPECT_EQ(lst3_4_7.data.torsionSigmaVectorString(), "no 2-torsion");
 }
 
@@ -307,4 +317,108 @@ TEST_F(HomologicalDataTest, embeddabilityComment) {
         EXPECT_EQ(HomologicalData(tri).embeddabilityComment(),
             "This manifold is S^3.");
     }
+}
+
+TEST(HomologicalDataLinkingFormTest, lensSpaces) {
+    // The linking form of L(p,q) is <q/p> up to sign; which sign depends
+    // on how the triangulation is oriented.
+    for (long p = 2; p <= 30; ++p)
+        for (long q = 1; q < p; ++q) {
+            if (std::gcd(p, q) != 1)
+                continue;
+            SCOPED_TRACE_NUMERIC(p);
+            SCOPED_TRACE_NUMERIC(q);
+            HomologicalData h(Example<3>::lens(p, q));
+            const TorsionLinkingForm* f = h.torsionLinkingForm();
+            ASSERT_NE(f, nullptr);
+            regina::Matrix<Rational> g(1, 1);
+            g(0, 0) = Rational(q) / Rational(p);
+            TorsionLinkingForm expect({ Integer(p) }, std::move(g));
+            EXPECT_TRUE(*f == expect || *f == expect.reverse());
+        }
+}
+
+TEST(HomologicalDataLinkingFormTest, reflection) {
+    // Reversing the orientation negates the linking form.
+    std::vector<std::pair<const char*, Triangulation<3>>> list;
+    list.emplace_back("L(8,3)", Example<3>::lens(8, 3));
+    list.emplace_back("L(7,2)", Example<3>::lens(7, 2));
+    list.emplace_back("S^3 / D_88 x Z_15",
+        Example<3>::augTriSolidTorus(2, -1, 2, -1, 11, -30));
+    list.emplace_back("SFS(2,3,5,-1)", Example<3>::sfsOverSphere(
+        2, 1, 3, 1, 5, -1));
+    list.emplace_back("SFS(4,4,4,1)", Example<3>::sfsOverSphere(
+        4, 1, 4, 1, 4, 1));
+    list.emplace_back("Closed Hyp B", Triangulation<3>::rehydrate(
+        "mnnjjcabehfgjijkijllaaqabhoehrtab"));
+    for (auto& [name, tri] : list) {
+        SCOPED_TRACE_CSTRING(name);
+        HomologicalData h(tri);
+        Triangulation<3> refl(tri);
+        refl.reflect();
+        HomologicalData r(refl);
+        EXPECT_TRUE(*r.torsionLinkingForm() ==
+            h.torsionLinkingForm()->reverse());
+    }
+}
+
+TEST(HomologicalDataLinkingFormTest, matchesCellularData) {
+    // HomologicalData and CellularData compute the linking form from
+    // different cell structures; the forms must agree, orientation
+    // included.
+    std::vector<Triangulation<3>> list;
+    for (long p : { 2, 5, 8, 12 })
+        list.push_back(Example<3>::lens(p, 1));
+    list.push_back(Example<3>::lens(9, 2));
+    list.push_back(Example<3>::rp3rp3());
+    list.push_back(Example<3>::weberSeifert());
+    list.push_back(Example<3>::augTriSolidTorus(2, -1, 2, -1, 11, -30));
+    list.push_back(Example<3>::sfsOverSphere(2, 1, 4, 1, 4, -1));
+    list.push_back(Example<3>::sfsOverSphere(3, 1, 3, 1, 3, 1));
+    list.push_back(Triangulation<3>::rehydrate("jgpadaaeffghfiihirmxitdagbj"));
+    for (size_t i = 0; i < list.size(); ++i) {
+        SCOPED_TRACE_NUMERIC(i);
+        HomologicalData h(list[i]);
+        CellularData c(list[i]);
+        const TorsionLinkingForm* fh = h.torsionLinkingForm();
+        const TorsionLinkingForm* fc = c.torsionLinkingForm();
+        ASSERT_NE(fh, nullptr);
+        ASSERT_NE(fc, nullptr);
+        EXPECT_TRUE(*fh == *fc);
+        EXPECT_EQ(h.embeddabilityComment(),
+            c.stringInfo(CellularData::TORFORM_embinfo));
+    }
+}
+
+TEST(HomologicalDataLinkingFormTest, nonOrientable) {
+    HomologicalData h(Example<3>::rp2xs1());
+    EXPECT_EQ(h.torsionLinkingForm(), nullptr);
+    EXPECT_EQ(h.torsionRankVectorString(), "2(1)");
+    EXPECT_EQ(h.torsionSigmaVectorString(), "manifold is non-orientable");
+    EXPECT_TRUE(h.torsionSigmaVector().empty());
+    EXPECT_TRUE(h.torsionLegendreSymbolVector().empty());
+}
+
+TEST(HomologicalDataLinkingFormTest, singularWithBoundary) {
+    // With boundary, the linking form on the torsion of H1 may be
+    // singular.  Here the torsion is Z_2 + Z_3, and the pairing on it is
+    // singular.
+    Triangulation<3> t = Example<3>::sfsOverSphere(2, 1, 6, 1, 3, 1);
+    t.pinchEdge(t.edge(0));
+    HomologicalData h(t);
+    const TorsionLinkingForm* f = h.torsionLinkingForm();
+    ASSERT_NE(f, nullptr);
+    EXPECT_FALSE(f->isNonsingular());
+    EXPECT_EQ(h.torsionRankVectorString(), "2(1) 3(1)");
+    EXPECT_FALSE(f->isNonsingular(2));
+    EXPECT_FALSE(f->isNonsingular(3));
+    EXPECT_EQ(h.torsionSigmaVectorString(), "2-primary part is singular");
+    EXPECT_EQ(h.torsionLegendreSymbolVectorString(), "3(0)");
+    EXPECT_TRUE(h.torsionSigmaVector().empty());
+    EXPECT_FALSE(h.formIsSplit());
+    EXPECT_FALSE(h.formIsHyperbolic());
+    EXPECT_TRUE(h.formSatKK());
+    EXPECT_EQ(h.embeddabilityComment(),
+        "Embeds in rational homology 3-sphere.  "
+        "KK 2-tor condition satisfied.");
 }
