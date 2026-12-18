@@ -315,22 +315,6 @@ CellularData::coverFacetData::coverFacetData( unsigned long cellN,
  trans.addTermsLast(word);
 }
 
-CellularData::coverFacetData::coverFacetData( const coverFacetData& cloneMe )
-{
- cellNo = cloneMe.cellNo;
- sig = cloneMe.sig;
- trans.addTermsLast( cloneMe.trans );
-}
-
-CellularData::coverFacetData CellularData::coverFacetData::operator=(
-     const coverFacetData &rhs)
-{
- cellNo = rhs.cellNo;
- sig = rhs.sig; 
- trans.addTermsLast( rhs.trans );
- return (*this);
-}
-
 std::string CellularData::coverFacetData::stringValue() const
 { // TODO - update once words implemented...
  std::string retval ( (sig==1) ? std::string("+") : std::string("-") );

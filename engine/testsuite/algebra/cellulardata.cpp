@@ -524,6 +524,18 @@ TEST(CellularDataTest, emptyTriangulation) {
     check(Triangulation<4>());
 }
 
+TEST(CellularDataTest, coverFacetDataAssignment) {
+    // Assignment used to append the word instead of replacing it.
+    regina::GroupExpression a, b;
+    a.addTermLast(0, 1);
+    b.addTermLast(1, -1);
+    CellularData::coverFacetData x(3, 1, a), y(5, -1, b);
+    x = y;
+    EXPECT_EQ(x.cellNo, 5);
+    EXPECT_EQ(x.sig, -1);
+    EXPECT_EQ(x.trans, b);
+}
+
 TEST(CellularDataTest, invalidPresentationRequests) {
     // These requests used to loop forever.
     CellularData c(Example<3>::lens(5, 1));

@@ -933,11 +933,11 @@ public:
    /**
     * Copy constructor.
     */
-  coverFacetData( const coverFacetData& cloneMe );
+  coverFacetData( const coverFacetData& cloneMe ) = default;
    /**
-    * Assignment operator.
+    * Assignment operator.  This replaces (not extends) the word \a trans.
     */
-   coverFacetData operator=(const coverFacetData &rhs);
+   coverFacetData& operator=(const coverFacetData &rhs) = default;
    /**
     * Output operator.
     */
@@ -1537,6 +1537,8 @@ public:
      *  you pass, after the initial call is made. 
      *
      * @param the triangulation to use -- must be valid Triangulation<4>. 
+     *
+     * \exception InvalidArgument the triangulation is not valid.
      */
     CellularData(const Triangulation<4> &input);
     /**
@@ -1546,6 +1548,8 @@ public:
      *
      * @param pointer to the triangulation to use -- must be a valid 
      * Triangulation<3>. 
+     *
+     * \exception InvalidArgument the triangulation is not valid.
      */
     CellularData(const Triangulation<3> &input);
     /**
