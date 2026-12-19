@@ -39,6 +39,7 @@ namespace regina {
 template void Face<4, 1>::destroyLink();
 template const Triangulation<2>& Face<4, 1>::buildLink() const;
 template Isomorphism<4> Face<4, 1>::buildLinkInclusion() const;
+template std::optional<std::string> Face<4, 1>::linkSVG(double) const;
 
 } // namespace regina
 

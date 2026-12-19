@@ -80,6 +80,10 @@
    interface. */
 /* #undef PYTHON_STATIC_LINK */
 
+/* Define if users should be directed to read documentation online instead of
+   opening the locally installed copy. */
+/* #undef REGINA_ONLINE_DOCS */
+
 /* Define as const if the declaration of iconv() needs const, or empty if not. */
 #define ICONV_CONST 
 
@@ -116,5 +120,5 @@
 #define PACKAGE_BUILD_STRING "Regina 8.0 (Mac App Store build)"
 
 /* Define to the version of SnapPy that is bundled with Regina. */
-#define SNAPPY_VERSION "3.0.3"
+#define SNAPPY_VERSION "3.3.2"
 

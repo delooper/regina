@@ -2402,6 +2402,44 @@ Parameter ``first``:
 Parameter ``second``:
     the second of the two arcs to graft together.)doc";
 
+// Docstring regina::python::doc::Link::svg
+static constexpr const char svg[] =
+R"doc(Returns a picture of this link diagram in SVG format.
+
+The picture is built from a circle packing, following the method that
+Knotscape uses: the 4-valent graph of the diagram is refined (two
+points on each arc, and a cone point in each face), one face is chosen
+to lie outside the picture, the resulting triangulated disc is packed
+with circles, and the strands are drawn as smooth curves through the
+crossings and the points where consecutive circles along each arc
+touch. Several outer faces are tried, and the one giving the least
+cramped picture is kept. Over-crossings are drawn with a small white
+gap in the strand passing beneath. Each link component receives its
+own colour.
+
+Unlike Knotscape, this routine accepts any classical diagram,
+including diagrams with nugatory crossings and Reidemeister I twists
+("kinks"). Kinks are drawn faithfully: to stop their loops collapsing,
+the triangle at each kink's crossing inside its loop is subdivided
+barycentrically twice before packing, and the strand is routed through
+the new points on the loop.
+
+If the diagram is split (its 4-valent graph is disconnected), each
+connected piece is drawn separately and the pieces are placed side by
+side. Zero-crossing unknot components are drawn as round circles, also
+placed alongside.
+
+Raises ``FailedPrecondition``:
+    This is a virtual (not classical) link diagram, and so has no
+    planar picture.
+
+Parameter ``size``:
+    the height of the picture in pixels; each connected piece of the
+    diagram is drawn in its own square of this size.
+
+Returns:
+    the SVG document.)doc";
+
 // Docstring regina::python::doc::Link::graph
 static constexpr const char graph[] =
 R"doc(Returns the 4-valent graph that models this link diagram, along with

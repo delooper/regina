@@ -5,6 +5,7 @@ ADD_SUBDIRECTORY("spec")
 # Files to compile
 SET ( FILES
   arrow.cpp
+  circlepacking.cpp
   cyclotomic.cpp
   integer.cpp
   matrix.cpp

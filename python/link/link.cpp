@@ -157,6 +157,7 @@ void addLink(pybind11::module_& m, pybind11::module_& internal) {
             overload_cast<Crossing*>(&Link::translate, pybind11::const_),
             rdoc::translate_2)
         .def("graph", &Link::graph, rdoc::graph)
+        .def("svg", &Link::svg, pybind11::arg("size") = 600, rdoc::svg)
         // In the following overloads, we define functions twice because
         // overload_cast gets confused between templated/non-templated variants.
         // Also: the versions that take a std::vector must come *last*,

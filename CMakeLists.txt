@@ -17,7 +17,7 @@ INCLUDE( ReginaMacros )
 
 # Version
 SET (PACKAGE_VERSION 8.0)
-SET (SNAPPY_VERSION 3.0.3)
+SET (SNAPPY_VERSION 3.3.2)
 SET (PACKAGE_STRING "${PACKAGE_PRETTY_NAME} ${PACKAGE_VERSION}")
 
 # Extract major/minor version
@@ -126,6 +126,15 @@ IF(NOT PYTHON_CORE_IN_ZIP)
     "Indicates that Regina ships its own Python, with the core Python libraries in pythonXY.zip."
     FORCE)
 ENDIF(NOT PYTHON_CORE_IN_ZIP)
+
+# On some platforms, the help menu needs to send users online to read the docs
+# instead of reading local copies (e.g., on Ubuntu, where the default web
+# browser is so locked down that it cannot read files in /usr/share/doc/).
+IF(NOT REGINA_ONLINE_DOCS)
+  SET (REGINA_ONLINE_DOCS OFF CACHE STRING
+    "Directs users to read documentation online instead of opening the locally installed copy."
+    FORCE)
+ENDIF(NOT REGINA_ONLINE_DOCS)
 
 # The iOS build of Regina links the python module directly into the GUI,
 # and there is a flag in regina-config.h to indicate this.

@@ -40,7 +40,10 @@
 #define __REGINA_TRIANGULATION2_H
 #endif
 
+#include <functional>
 #include <memory>
+#include <optional>
+#include <string>
 #include <vector>
 #include "regina-core.h"
 #include "triangulation/triangulation.h"
@@ -442,6 +445,59 @@ class Triangulation<2> : public detail::TriangulationBase<2> {
          */
         bool isBall() const;
 
+        /*@}*/
+        /**
+         * \name Drawing
+         */
+        /*@{*/
+
+        /**
+         * Returns a planar drawing of this triangulation in SVG format, if
+         * this is a triangulated 2-sphere or disc.
+         *
+         * The drawing is built from a circle packing (following the method
+         * that Knotscape uses for knot diagrams), so it reflects the
+         * conformal structure that the triangulation gives the surface.
+         *
+         * - If the triangulation is simplicial (no loops, no multiple
+         *   edges, no two triangles with the same three vertices), edges are
+         *   drawn as straight lines, using a packing of the triangulation
+         *   itself.  Otherwise each edge is subdivided twice and each
+         *   triangle is coned off before packing, and edges are drawn as
+         *   curves.
+         *
+         * - For a disc, the boundary is drawn as a convex polygon (or a
+         *   convex curved polygon), with boundary edges drawn more heavily.
+         *
+         * - For a sphere, one triangle is sent to infinity: its three edges
+         *   form the outer boundary of the picture.  Several choices are
+         *   tried, and the one giving the most evenly spread picture is
+         *   kept.
+         *
+         * - Finally a radial "fisheye" map spreads out the nested rings
+         *   that circle packings tend to produce.  This map is a
+         *   homeomorphism of the plane; however, since it is applied to
+         *   vertices and curve control points (not to entire edges), the
+         *   result is checked for crossing edges, and the map is skipped if
+         *   any appear (or if the picture is too large to check).
+         *
+         * Vertex dots are sized so that any two dots are at least one dot
+         * diameter apart, and no dot covers an edge that does not end at it.
+         * If the labels would then be too small to read, the whole picture
+         * is enlarged instead.
+         *
+         * \param size the width and height of the picture in pixels, before
+         * any enlargement required for legible labels.
+         * \param labels \c true if vertices, edges and triangles should be
+         * labelled with their indices in this triangulation.
+         * \return the SVG document, or no value if this triangulation is
+         * not a 2-sphere or a 2-ball.
+         */
+        std::optional<std::string> svg(double size = 600,
+            bool labels = true) const;
+
+        /*@}*/
+
     private:
         /**
          * Clears any calculated properties, including skeletal data,
@@ -543,6 +599,33 @@ inline bool Triangulation<2>::isSphere() const {
 inline bool Triangulation<2>::isBall() const {
     return (eulerChar() == 1 && isOrientable() && components_.size() == 1);
 }
+
+namespace detail {
+
+/**
+ * Internal: label functions for drawTriangulation2().  Each takes the index
+ * of a vertex, edge or triangle of the 2-dimensional triangulation.
+ *
+ * \nopython
+ */
+struct Tri2Labels {
+    std::function<std::string(size_t)> vertex;
+    std::function<std::string(size_t)> edge;
+    std::function<std::string(size_t)> triangle;
+};
+
+/**
+ * Internal: implements Triangulation<2>::svg(), with custom labels (if
+ * \a labels is null then nothing is labelled) and an optional title.
+ * This is also used to draw vertex links and edge links in higher
+ * dimensions.
+ *
+ * \nopython
+ */
+std::optional<std::string> drawTriangulation2(const Triangulation<2>& tri,
+    double size, const Tri2Labels* labels, const std::string& title);
+
+} // namespace detail
 
 } // namespace regina
 

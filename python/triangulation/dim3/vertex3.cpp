@@ -29,6 +29,7 @@
  **************************************************************************/
 
 #include "pybind11/pybind11.h"
+#include <pybind11/stl.h>
 #include "triangulation/dim2.h"
 #include "triangulation/dim3.h"
 #include "../../helpers.h"
@@ -92,6 +93,8 @@ void addVertex3(pybind11::module_& m, pybind11::module_& internal) {
         }, rdoc::buildLink)
         .def("buildLinkInclusion", &Vertex<3>::buildLinkInclusion,
             rdoc::buildLinkInclusion)
+        .def("linkSVG", &Vertex<3>::linkSVG, pybind11::arg("size") = 600,
+            rdoc::linkSVG)
         .def("isBoundary", &Vertex<3>::isBoundary, rdoc::isBoundary)
         .def("isInternal", &Vertex<3>::isInternal, rdoc::isInternal)
         .def("isValid", &Vertex<3>::isValid, rdoc::isValid)
