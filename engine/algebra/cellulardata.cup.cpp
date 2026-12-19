@@ -71,12 +71,15 @@
 #include <array>
 #include <bit>
 #include <map>
+#include <optional>
 #include <utility>
 #include <vector>
 
 #include "algebra/cellulardata.h"
 #include "algebra/cellulardata-cubes.h"
 #include "algebra/bilinearform.h"
+#include "algebra/markedabeliangroup.h"
+#include "maths/vector.h"
 #include "triangulation/dim3.h"
 #include "triangulation/dim4.h"
 #include "triangulation/facenumbering.h"
@@ -446,6 +449,178 @@ std::unique_ptr<BilinearForm> CellularData::buildCupProduct(
         return buildCupProduct<3>(*tri3, f_desc);
     else
         return buildCupProduct<4>(*tri4, f_desc);
+}
+
+namespace {
+
+/**
+ * A subgroup of an abelian group G given in SNF coordinates (torsion
+ * coordinates first, then free ones), stored as an echelon basis of its
+ * preimage in Z^n, where the preimage always contains the relations
+ * d_i e_i of G.  Each basis row has a positive leading entry, and the
+ * leading positions strictly increase.
+ */
+class SNFSubgroup {
+    private:
+        std::vector<Integer> inv_; // invariant factors d_1, ..., d_t
+        size_t n_;                 // snfRank of G
+        std::vector<Vector<Integer>> rows_;
+
+    public:
+        explicit SNFSubgroup(const MarkedAbelianGroup& g) :
+                n_(g.snfRank()) {
+            for (size_t i = 0; i < g.countInvariantFactors(); ++i)
+                inv_.push_back(g.invariantFactor(i));
+            for (size_t i = 0; i < inv_.size(); ++i) {
+                Vector<Integer> r(n_);
+                r[i] = inv_[i];
+                add(std::move(r));
+            }
+        }
+
+        /** Adds v to the subgroup. */
+        void add(Vector<Integer> v) {
+            size_t r = 0;
+            for (size_t p = 0; p < n_; ++p) {
+                if (v[p].isZero())
+                    continue;
+                while (r < rows_.size() && lead(rows_[r]) < p)
+                    ++r;
+                if (r == rows_.size() || lead(rows_[r]) > p) {
+                    if (v[p].sign() < 0)
+                        v.negate();
+                    rows_.insert(rows_.begin() + r, std::move(v));
+                    return;
+                }
+                // Combine row r and v so that row r keeps the gcd of the
+                // two leading entries and v loses its entry at p.
+                Vector<Integer>& b = rows_[r];
+                Integer x, y;
+                Integer g = b[p].gcdWithCoeffs(v[p], x, y);
+                Integer bp = b[p].divExact(g), vp = v[p].divExact(g);
+                Vector<Integer> nb = b * x + v * y;
+                Vector<Integer> nv = v * bp - b * vp;
+                b = std::move(nb);
+                v = std::move(nv);
+                // v[p] is now zero; carry on along v.
+            }
+        }
+
+        /** Is the element v (in SNF coordinates) zero in G? */
+        bool isZeroClass(const Vector<Integer>& v) const {
+            for (size_t i = 0; i < n_; ++i) {
+                if (i < inv_.size() ? ! (v[i] % inv_[i]).isZero() :
+                        ! v[i].isZero())
+                    return false;
+            }
+            return true;
+        }
+
+        /**
+         * Generators of the subgroup that are not zero in G.  Empty if and
+         * only if the subgroup is trivial.
+         */
+        std::vector<const Vector<Integer>*> nonZeroGenerators() const {
+            std::vector<const Vector<Integer>*> ans;
+            for (const auto& r : rows_)
+                if (! isZeroClass(r))
+                    ans.push_back(&r);
+            return ans;
+        }
+
+    private:
+        size_t lead(const Vector<Integer>& v) const {
+            for (size_t i = 0; i < n_; ++i)
+                if (! v[i].isZero())
+                    return i;
+            return n_;
+        }
+};
+
+} // anonymous namespace
+
+std::optional<size_t> CellularData::cupLength(bool relBoundary) const {
+    auto& cache = cupLengthCache[relBoundary ? 1 : 0];
+    if (cache)
+        return *cache;
+
+    homology_coordinate_system hcs =
+        (relBoundary ? MIX_REL_BDRY_coord : MIX_coord);
+    int n = dimension();
+    auto locator = [&](int d) {
+        return GroupLocator(d, contraVariant, hcs, 0);
+    };
+    std::vector<const MarkedAbelianGroup*> h(n + 1, nullptr);
+    for (int d = 1; d <= n; ++d) {
+        h[d] = markedGroup(locator(d));
+        if (! h[d]) {
+            cache = std::optional<size_t>();
+            return *cache;
+        }
+    }
+
+    // P[d] is the subgroup of k-fold products in degree d, for the
+    // current k.  Start with k = 1: everything of positive degree.
+    std::vector<std::optional<SNFSubgroup>> P(n + 1);
+    size_t ans = 0;
+    for (int d = 1; d <= n; ++d) {
+        P[d].emplace(*h[d]);
+        for (size_t i = 0; i < h[d]->snfRank(); ++i) {
+            Vector<Integer> e(h[d]->snfRank());
+            e[i] = 1;
+            P[d]->add(std::move(e));
+        }
+        if (h[d]->snfRank() > 0)
+            ans = 1;
+    }
+
+    for (int k = 2; ans == size_t(k - 1) && k <= n; ++k) {
+        std::vector<std::optional<SNFSubgroup>> Q(n + 1);
+        for (int d = 1; d <= n; ++d)
+            Q[d].emplace(*h[d]);
+        bool nonZero = false;
+        for (int a = 1; a < n; ++a) {
+            auto gens = P[a]->nonZeroGenerators();
+            if (gens.empty())
+                continue;
+            for (int b = 1; a + b <= n; ++b) {
+                const MarkedAbelianGroup& hb = *h[b];
+                const MarkedAbelianGroup& hc = *h[a + b];
+                if (hb.snfRank() == 0 || hc.snfRank() == 0)
+                    continue;
+                const BilinearForm* form = bilinearForm(FormLocator(
+                    cupproductForm, locator(a), locator(b)));
+                if (! form) {
+                    cache = std::optional<size_t>();
+                    return *cache;
+                }
+                // The structure constants: c[i][j] = g_i u g_j in SNF
+                // coordinates of H^(a+b).
+                size_t ra = h[a]->snfRank(), rb = hb.snfRank(),
+                    rc = hc.snfRank();
+                std::vector<Vector<Integer>> c(ra * rb, Vector<Integer>(rc));
+                for (const auto& [idx, val] : form->reducedMap())
+                    c[idx[0] * rb + idx[1]][idx[2]] = val;
+                for (const Vector<Integer>* u : gens)
+                    for (size_t j = 0; j < rb; ++j) {
+                        Vector<Integer> w(rc);
+                        for (size_t i = 0; i < ra; ++i)
+                            if (! (*u)[i].isZero())
+                                w += c[i * rb + j] * (*u)[i];
+                        if (! Q[a + b]->isZeroClass(w)) {
+                            Q[a + b]->add(std::move(w));
+                            nonZero = true;
+                        }
+                    }
+            }
+        }
+        if (nonZero)
+            ans = k;
+        P = std::move(Q);
+    }
+
+    cache = ans;
+    return ans;
 }
 
 } // namespace regina

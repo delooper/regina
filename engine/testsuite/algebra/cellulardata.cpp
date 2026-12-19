@@ -33,6 +33,7 @@
 #include <cstdlib>
 #include <map>
 #include <numeric>
+#include <optional>
 #include <sstream>
 #include <type_traits>
 
@@ -2279,6 +2280,143 @@ TEST(CellularDataTest, alexanderElementaryIdealChain) {
         EXPECT_EQ(c.alexanderElementaryIdeal(1), LaurentIdealMV(1, { d * d }));
         EXPECT_EQ(c.alexanderElementaryIdeal(2), LaurentIdealMV(1, { d }));
         EXPECT_TRUE(c.alexanderElementaryIdeal(3).isUnit());
+    }
+}
+
+TEST(CellularDataTest, cupLength) {
+    using regina::ExampleLink;
+    using regina::Triangulation;
+    using std::optional;
+    // { name, triangulation, cup length, cup length rel boundary }
+    auto check = [](const char* name, auto tri, optional<size_t> abs,
+            optional<size_t> rel) {
+        SCOPED_TRACE_CSTRING(name);
+        CellularData c(tri);
+        EXPECT_EQ(c.cupLength(), abs);
+        EXPECT_EQ(c.cupLength(true), rel);
+        // Cached: the same answers again, and in a copy.
+        EXPECT_EQ(c.cupLength(), abs);
+        CellularData copy(c);
+        EXPECT_EQ(copy.cupLength(true), rel);
+        // The relative cup length is at most one more.
+        if (abs && rel)
+            EXPECT_LE(*rel, *abs + 1);
+    };
+
+    Triangulation<3> ball3;
+    ball3.newTetrahedron();
+    Triangulation<4> ball4;
+    ball4.newPentachoron();
+
+    // Closed: the two agree.
+    check("S^3", Example<3>::threeSphere(), 1, 1);
+    check("RP^3", Example<3>::lens(2, 1), 1, 1);
+    check("L(5,2)", Example<3>::lens(5, 2), 1, 1);
+    check("S^2 x S^1", Example<3>::s2xs1(), 2, 2);
+    // H^2 = Z_2 (from RP^2) times H^1 = Z (from S^1) is H^3 = Z_2.
+    check("RP^2 x S^1", Example<3>::rp2xs1(), 2, 2);
+    check("T^3", Example<3>::threeTorus(), 3, 3);
+    check("Poincare", Example<3>::poincare(), 1, 1);
+    check("Weeks", Example<3>::weeks(), 1, 1);
+    check("S^4", Example<4>::fourSphere(), 1, 1);
+    // x in H^2(RP^4; Z) = Z_2 has x^2 generating H^4(RP^4; Z) = Z_2.
+    check("RP^4", Example<4>::rp4(), 2, 2);
+    check("CP^2", Example<4>::cp2(), 2, 2);
+    check("S^2 x S^2", Example<4>::s2xs2(), 2, 2);
+    check("CP^2 # -CP^2", Example<4>::s2xs2Twisted(), 2, 2);
+    check("S^3 x S^1", Example<4>::s3xs1(), 2, 2);
+
+    // Real boundary.
+    check("B^3", ball3, 0, 1);
+    check("B^4", ball4, 0, 1);
+    check("solid torus", Example<3>::lst(1, 2), 1, 1);
+    check("genus 2 handlebody", Example<3>::handlebody(2), 1, 1);
+    check("solid Klein bottle", Example<3>::solidKleinBottle(), 1, 1);
+
+    // Ideal.  The relative products are not available there yet, but the
+    // figure eight knot complement needs none (H^1(M, bdry) = 0).
+    check("figure eight", Example<3>::figureEight(), 1, 1);
+    // H^1 x H^1 -> H^2 of a two-component link complement is the
+    // linking number.
+    check("Hopf", ExampleLink::hopf().complement(), 2, std::nullopt);
+    check("Whitehead", ExampleLink::whitehead().complement(), 1,
+        std::nullopt);
+}
+
+TEST(CellularDataTest, cohomologyRing) {
+    using regina::CohomologyRingPresentation;
+    using regina::ExampleLink;
+    using regina::Triangulation;
+    // Rings whose presentation does not depend on a choice of basis (each
+    // H^d has at most one generator, or the products are all zero).
+    auto check = [](const char* name, auto tri, const char* expect) {
+        SCOPED_TRACE_CSTRING(name);
+        CellularData c(tri);
+        const CohomologyRingPresentation* r = c.cohomologyRing();
+        ASSERT_NE(r, nullptr);
+        EXPECT_EQ(r->str(), expect);
+        // Cached, and kept by copies.
+        EXPECT_EQ(c.cohomologyRing(), r);
+        CellularData copy(c);
+        ASSERT_NE(copy.cohomologyRing(), nullptr);
+        EXPECT_EQ(copy.cohomologyRing()->str(), expect);
+    };
+    check("S^3", Example<3>::threeSphere(), "Z[x3], |x3| = 3");
+    check("RP^3", Example<3>::lens(2, 1),
+        "Z[x2, x3]/(2x2, x2^2, x2x3), |x2| = 2, |x3| = 3");
+    check("L(5,2)", Example<3>::lens(5, 2),
+        "Z[x2, x3]/(5x2, x2^2, x2x3), |x2| = 2, |x3| = 3");
+    check("S^2 x S^1", Example<3>::s2xs1(),
+        "Z[x1, x2]/(x2^2), |x1| = 1, |x2| = 2");
+    check("RP^2 x S^1", Example<3>::rp2xs1(),
+        "Z[x1, x2]/(2x2, x2^2), |x1| = 1, |x2| = 2");
+    check("T^3", Example<3>::threeTorus(),
+        "Z[x1_1, x1_2, x1_3], |x1_1| = |x1_2| = |x1_3| = 1");
+    check("solid torus", Example<3>::lst(1, 2), "Z[x1], |x1| = 1");
+    check("figure eight", Example<3>::figureEight(), "Z[x1], |x1| = 1");
+    check("Hopf", ExampleLink::hopf().complement(),
+        "Z[x1_1, x1_2], |x1_1| = |x1_2| = 1");
+    check("S^4", Example<4>::fourSphere(), "Z[x4]/(x4^2), |x4| = 4");
+    check("RP^4", Example<4>::rp4(), "Z[x2]/(2x2, x2^3), |x2| = 2");
+    check("CP^2", Example<4>::cp2(), "Z[x2]/(x2^3), |x2| = 2");
+    check("S^3 x S^1", Example<4>::s3xs1(),
+        "Z[x1, x3], |x1| = 1, |x3| = 3");
+
+    // Basis-dependent cases: check the shape.  For S^2 x S^2 and
+    // CP^2 # -CP^2, two generators in degree 2 and two relations in
+    // degree 4 (Lambda^4 = Z^3 maps onto H^4 = Z).
+    for (auto [name, tri] : { std::pair<const char*, Triangulation<4>>
+            { "S^2 x S^2", Example<4>::s2xs2() },
+            { "CP^2 # -CP^2", Example<4>::s2xs2Twisted() } }) {
+        SCOPED_TRACE_CSTRING(name);
+        CellularData c(tri);
+        const CohomologyRingPresentation* r = c.cohomologyRing();
+        ASSERT_NE(r, nullptr);
+        ASSERT_EQ(r->generators().size(), 2);
+        for (const auto& g : r->generators()) {
+            EXPECT_EQ(g.degree, 2);
+            EXPECT_EQ(g.order, 0);
+        }
+        ASSERT_EQ(r->relations().size(), 2);
+        for (const auto& rel : r->relations())
+            EXPECT_EQ(rel.degree, 4);
+    }
+    {
+        // The TeX and HTML forms.
+        CellularData c(Example<4>::rp4());
+        EXPECT_EQ(c.cohomologyRing()->tex(),
+            "\\mathbb{Z}[x_{2}]/(2x_{2},\\ x_{2}^{3}),\\quad |x_{2}| = 2");
+        EXPECT_EQ(c.cohomologyRing()->html(),
+            "&#8484;[x<sub>2</sub>]/(2x<sub>2</sub>, "
+            "x<sub>2</sub><sup>3</sup>), &nbsp; |x<sub>2</sub>|&nbsp;=&nbsp;2");
+    }
+    {
+        // Disconnected or empty: no presentation.
+        Triangulation<3> empty;
+        EXPECT_EQ(CellularData(empty).cohomologyRing(), nullptr);
+        Triangulation<3> two = Example<3>::threeSphere();
+        two.insertTriangulation(Example<3>::threeSphere());
+        EXPECT_EQ(CellularData(two).cohomologyRing(), nullptr);
     }
 }
 

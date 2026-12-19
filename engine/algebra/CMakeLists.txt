@@ -8,6 +8,7 @@ SET ( FILES
   cellulardata.components.cpp
   cellulardata.pi1.cpp
   cellulardata.cup.cpp
+  cellulardata.ring.cpp
   cellulardata.init.bdry.cpp
   cellulardata.init.cover.cpp
   cellulardata.quotients.cpp

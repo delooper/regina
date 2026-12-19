@@ -54,6 +54,7 @@ CensusSearchable : concept
 ChildIterator : class -> EqualityType.ByValue
 ClosedPrimeMinSearcher : class -> EqualityType.ByReference
 CoefficientDomain : concept
+CohomologyRingPresentation : class -> EqualityType.ByValue
 CommutativeRing : concept
 CompactSearcher : class -> EqualityType.ByReference
 Component2 : class -> EqualityType.ByReference

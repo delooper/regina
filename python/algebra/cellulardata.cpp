@@ -69,6 +69,9 @@ void addCellularData(pybind11::module_& m) {
     // scopes, so declare the class outside them all.
     pybind11::class_<CD> c(m, "CellularData",
         regina::python::doc::CellularData::__class);
+    using CRP = regina::CohomologyRingPresentation;
+    pybind11::class_<CRP> crp(m, "CohomologyRingPresentation",
+        regina::python::doc::CohomologyRingPresentation::__class);
 
     RDOC_SCOPE_BEGIN(CellularData)
 
@@ -121,6 +124,11 @@ void addCellularData(pybind11::module_& m) {
             return pybind11::cast(cd.coverTriangulation<4>(g, rep));
         }, pybind11::arg("g"), pybind11::arg("rep"),
             rdoc::coverTriangulation)
+        .def("cupLength", &CD::cupLength,
+            pybind11::arg("relBoundary") = false, rdoc::cupLength)
+        .def("cohomologyRing", &CD::cohomologyRing,
+            pybind11::return_value_policy::reference_internal,
+            rdoc::cohomologyRing)
         .def("alexanderMatrix", &CD::alexanderMatrix, rdoc::alexanderMatrix)
         .def("alexanderPolynomial", &CD::alexanderPolynomial,
             rdoc::alexanderPolynomial)
@@ -456,6 +464,40 @@ void addCellularData(pybind11::module_& m) {
         .value("GL2_group", CD::GL2_group, rdoc::GL2_group)
         .export_values()
     ;
+
+    RDOC_SCOPE_SWITCH(CohomologyRingPresentation)
+
+    crp.def("generators", &CRP::generators, internal, rdoc::generators)
+        .def("relations", &CRP::relations, internal, rdoc::relations)
+        .def("tex", &CRP::tex, rdoc::tex)
+        .def("html", &CRP::html, rdoc::html)
+        .def("str", &CRP::str, rdoc::str)
+    ;
+    regina::python::add_output_custom(crp,
+        [](const CRP& x, std::ostream& out) { out << x.str(); });
+    regina::python::add_eq_operators(crp, rdoc::__eq);
+
+    RDOC_SCOPE_SWITCH(CohomologyRingPresentation::Generator)
+
+    auto crpGen = pybind11::class_<CRP::Generator>(crp, "Generator",
+            rdoc::__class)
+        .def_readonly("degree", &CRP::Generator::degree, rdoc::degree)
+        .def_readonly("index", &CRP::Generator::index, rdoc::index)
+        .def_readonly("ofDegree", &CRP::Generator::ofDegree,
+            rdoc::ofDegree)
+        .def_readonly("order", &CRP::Generator::order, rdoc::order)
+        .def_readonly("snf", &CRP::Generator::snf, rdoc::snf)
+    ;
+    regina::python::add_eq_operators(crpGen, rdoc::__eq);
+
+    RDOC_SCOPE_SWITCH(CohomologyRingPresentation::Relation)
+
+    auto crpRel = pybind11::class_<CRP::Relation>(crp, "Relation",
+            rdoc::__class)
+        .def_readonly("degree", &CRP::Relation::degree, rdoc::degree)
+        .def_readonly("terms", &CRP::Relation::terms, rdoc::terms)
+    ;
+    regina::python::add_eq_operators(crpRel, rdoc::__eq);
 
     RDOC_SCOPE_END
 }
