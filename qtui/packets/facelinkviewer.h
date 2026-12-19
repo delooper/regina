@@ -30,7 +30,7 @@
 
 
 /*! \file facelinkviewer.h
- *  \brief A zoomable window showing an SVG picture of a face link.
+ *  \brief Zoomable SVG pictures, and a window showing a face link.
  */
 
 #ifndef __FACELINKVIEWER_H
@@ -41,6 +41,7 @@
 #include <QByteArray>
 #include <QDialog>
 #include <QGraphicsView>
+#include <QWidget>
 
 class QGraphicsSvgItem;
 class QSvgRenderer;
@@ -68,6 +69,34 @@ class ZoomableSvgView : public QGraphicsView {
 };
 
 /**
+ * A zoomable SVG picture with a row of buttons beneath it:
+ * zoom in, zoom out, fit, copy (as SVG and as an image) and save as SVG.
+ */
+class SvgPicture : public QWidget {
+    Q_OBJECT
+
+    private:
+        QByteArray svg_;
+        QString saveName_;
+        ZoomableSvgView* view_;
+        QSvgRenderer* renderer_;
+        QGraphicsSvgItem* item_ { nullptr };
+
+    public:
+        SvgPicture(QWidget* parent = nullptr);
+
+        /**
+         * Show the given SVG document.  The given name (without
+         * extension) is offered as the default file name when saving.
+         */
+        void setSvg(QByteArray svg, const QString& saveName);
+
+    private:
+        void save();
+        void copy();
+};
+
+/**
  * A modeless window showing an SVG picture (typically the link of a
  * vertex or edge of a triangulation), with zoom, fit, copy and save.
  *
@@ -77,19 +106,8 @@ class ZoomableSvgView : public QGraphicsView {
 class FaceLinkViewer : public QDialog {
     Q_OBJECT
 
-    private:
-        QByteArray svg_;
-        QString title_;
-        ZoomableSvgView* view_;
-        QSvgRenderer* renderer_;
-        QGraphicsSvgItem* item_;
-
     public:
         FaceLinkViewer(QWidget* parent, QByteArray svg, QString title);
-
-    private:
-        void save();
-        void copy();
 };
 
 #endif

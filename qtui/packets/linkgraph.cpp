@@ -49,6 +49,7 @@
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSvgWidget>
+#include "facelinkviewer.h"
 #include <QSysInfo>
 #include <QStackedWidget>
 #include <QTemporaryFile>
@@ -67,6 +68,7 @@ LinkGraphUI::LinkGraphUI(regina::PacketOf<regina::Link>* useLink,
     auto* label = new QLabel(tr("Display graph:"), ui);
     hdrLayout->addWidget(label);
     chooseType = new QComboBox(ui);
+    chooseType->addItem(tr("Link diagram"));
     chooseType->addItem(tr("Tree decomposition"));
     chooseType->addItem(tr("Nice tree decomposition"));
     connect(chooseType, &QComboBox::activated, this, &LinkGraphUI::changeType);
@@ -80,8 +82,10 @@ LinkGraphUI::LinkGraphUI(regina::PacketOf<regina::Link>* useLink,
     label->setWhatsThis(msg);
     chooseType->setWhatsThis(msg);
     switch (ReginaPrefSet::global().linkInitialGraphType) {
-        case ReginaPrefSet::TriGraph::NiceTreeDecomposition:
+        case ReginaPrefSet::TriGraph::TreeDecomposition:
             chooseType->setCurrentIndex(1); break;
+        case ReginaPrefSet::TriGraph::NiceTreeDecomposition:
+            chooseType->setCurrentIndex(2); break;
         default:
             chooseType->setCurrentIndex(0); break;
     }
@@ -112,6 +116,10 @@ LinkGraphUI::LinkGraphUI(regina::PacketOf<regina::Link>* useLink,
     layerGraph->setWidget(graph);
     stack->addWidget(layerGraph);
 
+    // Link diagram layer.
+    layerDiagram = new SvgPicture();
+    stack->addWidget(layerDiagram);
+
     // Finish off.
     baseLayout->addWidget(stack);
 }
@@ -120,11 +128,15 @@ void LinkGraphUI::changeType(int index) {
     switch (index) {
         case 1:
             ReginaPrefSet::global().linkInitialGraphType =
+                ReginaPrefSet::TriGraph::TreeDecomposition;
+            break;
+        case 2:
+            ReginaPrefSet::global().linkInitialGraphType =
                 ReginaPrefSet::TriGraph::NiceTreeDecomposition;
             break;
         default:
             ReginaPrefSet::global().linkInitialGraphType =
-                ReginaPrefSet::TriGraph::TreeDecomposition;
+                ReginaPrefSet::TriGraph::LinkDiagram;
             break;
     }
 
@@ -141,6 +153,12 @@ QWidget* LinkGraphUI::getInterface() {
 
 void LinkGraphUI::refresh() {
     chooseType->setEnabled(false);
+
+    if (chooseType->currentIndex() == 0) {
+        refreshDiagram();
+        chooseType->setEnabled(true);
+        return;
+    }
 
 #ifndef LIBGVC_FOUND
     showError(tr(Graphviz::notSupported));
@@ -159,7 +177,7 @@ void LinkGraphUI::refresh() {
     std::string dot;
     size_t width, bags;
     switch (chooseType->currentIndex()) {
-        case 1:
+        case 2:
             dot = treeDecomp(true, bags, width);
             graphMetrics->setText(tr("%1 bags, width %2").arg(bags).arg(width));
             layerGraph->setWhatsThis(tr("<qt>A <i>tree decomposition</i> "
@@ -194,6 +212,36 @@ void LinkGraphUI::refresh() {
     stack->setCurrentWidget(layerGraph);
     chooseType->setEnabled(true);
 #endif
+}
+
+void LinkGraphUI::refreshDiagram() {
+    graphMetrics->clear();
+    if (! link->isClassical()) {
+        showInfo(tr("<qt>This is a virtual link.<p>"
+            "Regina can only draw diagrams of classical links.</qt>"));
+        return;
+    }
+    if (link->size() > 500) {
+        showInfo(tr("<qt>This link contains over 500 crossings.<p>"
+            "<p>Regina does not draw diagrams for such large links.</qt>"));
+        return;
+    }
+    if (link->countComponents() == 0) {
+        showInfo(tr("<qt>This link is empty.</qt>"));
+        return;
+    }
+
+    layerDiagram->setWhatsThis(tr("<qt>A planar diagram of this link, "
+        "laid out using a circle packing.<p>"
+        "Scroll to zoom and drag to move; the picture is drawn from "
+        "vector graphics, so it stays sharp at any zoom level.</qt>"));
+    QString name = QString::fromStdString(link->label()).trimmed();
+    if (name.isEmpty())
+        name = tr("link");
+    layerDiagram->setSvg(QByteArray::fromStdString(link->svg()),
+        name.replace(' ', '-'));
+    graphMetrics->setText(tr("%1 crossings").arg(link->size()));
+    stack->setCurrentWidget(layerDiagram);
 }
 
 void LinkGraphUI::showInfo(const QString& msg) {

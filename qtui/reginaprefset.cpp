@@ -231,8 +231,10 @@ void ReginaPrefSet::readInternal() {
     str = settings.value("InitialGraphType").toString();
     if (str == "NiceTree")
         linkInitialGraphType = ReginaPrefSet::TriGraph::NiceTreeDecomposition;
+    else if (str == "Tree")
+        linkInitialGraphType = ReginaPrefSet::TriGraph::TreeDecomposition;
     else
-        linkInitialGraphType = ReginaPrefSet::TriGraph::TreeDecomposition; /* default */
+        linkInitialGraphType = ReginaPrefSet::TriGraph::LinkDiagram; /* default */
     linkParityBase = settings.value("ParityBase", 2).toInt();
     settings.endGroup();
 
@@ -416,8 +418,10 @@ void ReginaPrefSet::saveInternal() const {
     switch (linkInitialGraphType) {
         case ReginaPrefSet::TriGraph::NiceTreeDecomposition:
             settings.setValue("InitialGraphType", "NiceTree"); break;
-        default:
+        case ReginaPrefSet::TriGraph::TreeDecomposition:
             settings.setValue("InitialGraphType", "Tree"); break;
+        default:
+            settings.setValue("InitialGraphType", "Diagram"); break;
     }
     settings.setValue("ParityBase", linkParityBase);
     settings.endGroup();

@@ -115,7 +115,7 @@ class ReginaPrefSet : public QObject {
             /**< Options for how aggressively we use multithreading in long
                  computation. */
         enum class TriGraph { DualGraph, TreeDecomposition,
-                NiceTreeDecomposition };
+                NiceTreeDecomposition, LinkDiagram /* links only */ };
             /**< Possible types of graph that can be displayed in a
                  (2,3,4)-manifold graph viewer. */
 
@@ -155,7 +155,7 @@ class ReginaPrefSet : public QObject {
         HomflyStyle linkHomflyType { HomflyStyle::AZ };
             /**< The flavour of HOMFLY-PT polynomial to display for
                  knots and links. */
-        TriGraph linkInitialGraphType { TriGraph::TreeDecomposition };
+        TriGraph linkInitialGraphType { TriGraph::LinkDiagram };
             /**< Indicates which graph to initially display in a
                  link viewer.  Must not be DualGraph. */
         int linkParityBase { 2 };

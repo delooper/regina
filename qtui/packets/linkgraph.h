@@ -44,6 +44,7 @@ class QLabel;
 class QScrollArea;
 class QStackedWidget;
 class QSvgWidget;
+class SvgPicture;
 
 namespace regina {
     class Link;
@@ -71,6 +72,7 @@ class LinkGraphUI : public QObject, public PacketViewerTab {
         MessageLayer* layerInfo;
         MessageLayer* layerError;
         QSvgWidget* graph;
+        SvgPicture* layerDiagram;
 
     public:
         /**
@@ -99,6 +101,11 @@ class LinkGraphUI : public QObject, public PacketViewerTab {
          * Change graphs.
          */
         void changeType(int index);
+
+        /**
+         * Show the planar diagram of the link.
+         */
+        void refreshDiagram();
 };
 
 #endif
