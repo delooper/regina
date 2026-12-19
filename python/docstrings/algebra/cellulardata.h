@@ -222,12 +222,11 @@ p~), so this is the convention of Crowell and Fox: for a knot E_0 = 0
 and E_1 = (Delta). When mu = 1, E_k here is the (k-1)-st elementary
 ideal of the module H_1(X~), since H_1(X~, p~) = H_1(X~) + Z[t^±1].
 
-The minors are computed after eliminating unit entries (with Regina's
-own polynomial arithmetic, or FLINT's as for alexanderPolynomial()),
-and added in batches, skipping those already in the ideal. The number
-of minors grows quickly with the size of the matrix; use
-options.maxPairs or options.maxWork to bound each Gröbner basis
-computation. options.saturation says how each batch is saturated (see
+The minors are computed after eliminating unit entries, and added in
+batches, skipping those already in the ideal. The number of minors
+grows quickly with the size of the matrix; use options.maxPairs or
+options.maxWork to bound each Gröbner basis computation.
+options.saturation says how each batch is saturated (see
 LaurentIdealMV).
 
 Exception ``FailedPrecondition``:
@@ -263,11 +262,6 @@ up to units +-t^v (see LaurentMV::normalise()). The variables are as
 for alexanderMatrix(). For mu = 1 this is the usual Alexander
 polynomial; for a link complement it is the multivariable Alexander
 polynomial, in some basis of H_1.
-
-Determinants and gcds use Regina's own polynomial arithmetic. If
-Regina was built with FLINT, setting the environment variable
-REGINA_ALEXANDER_BACKEND to "flint" uses FLINT's instead (for
-comparison; the answer is the same).
 
 Exception ``FailedPrecondition``:
     H_1 is finite.)doc";

@@ -30,13 +30,14 @@
 /*
  * Sparse polynomials over Z with packed exponents; see mpolyz.h.
  *
- * Multiplication and exact division use heaps (Johnson 1974; Monagan and
- * Pearce 2007), so that intermediate sums are never written out term by
- * term: each output term is produced once, from the products that share
- * its monomial.  This is the main reason that FLINT's fmpz_mpoly is fast,
- * along with packed monomials (one word compare instead of a loop over
- * the variables) and small coefficients stored inline (Regina's Integer
- * does the same).
+ * Each output term of a product or quotient is produced once, from the
+ * products that share its monomial, so intermediate sums are never written
+ * out term by term.  Multiplication and exact division choose, per call:
+ * a single-term shortcut; a dense array indexed by the exponents in mixed
+ * radix, when the degree box is small compared with the work; or a heap
+ * (Johnson 1974 for products, Monagan and Pearce 2007 for quotients),
+ * with one-word monomials compared as plain integers.  Coefficient sums
+ * stay in a 128-bit machine integer while every factor fits in a long.
  */
 
 #include <algorithm>

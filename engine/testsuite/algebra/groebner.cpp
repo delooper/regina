@@ -186,7 +186,7 @@ TEST(GroebnerTest, handExamples) {
         parse("3 0 1; 1 0 0;", 2) });
     EXPECT_EQ(G, parseAll({ "3 0 1; 1 0 0;", "2 1 0; 1 0 0;",
         "1 1 1; 1 1 0; 2 0 1; 1 0 0;" }, 2));
-    // (2, t - 1) is a proper ideal of Z[t] (FLINT's Q-basis would be 1).
+    // (2, t - 1) is a proper ideal of Z[t] (over Q it would be the unit ideal).
     G = regina::strongGroebnerBasis({ parse("2 0;", 1),
         parse("1 1; -1 0;", 1) });
     EXPECT_EQ(G, parseAll({ "2 0;", "1 1; 1 0;" }, 1));

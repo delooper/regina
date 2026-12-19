@@ -59,9 +59,9 @@ namespace detail {
  * a guard bit that is always zero in a valid monomial.  Fields do not
  * straddle words, and variable 0 sits in the most significant field of
  * word 0, so comparing the words of two monomials as unsigned integers,
- * in order, is the lexicographic order with x_0 > x_1 > ... (the order
- * FLINT calls ORD_LEX).  The guard bits detect overflow when monomials
- * are multiplied and failure when one is divided by another.
+ * in order, is the lexicographic order with x_0 > x_1 > ....  The guard
+ * bits detect overflow when monomials are multiplied and failure when one
+ * is divided by another.
  */
 class MPolyCtx {
     public:

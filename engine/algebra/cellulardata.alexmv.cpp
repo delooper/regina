@@ -48,24 +48,12 @@
  * mu = 1 this is the usual Alexander polynomial of the H_1(X~) module.
  *
  * Determinants and gcds over Z[t_1, ..., t_mu] use Regina's own packed
- * polynomials (algebra/mpolyz.h).  If Regina was built with FLINT, its
- * fmpz_mpoly can be used instead, by setting the environment variable
- * REGINA_ALEXANDER_BACKEND to "flint"; the answers are the same, and the
- * switch exists so that the two can be compared.
+ * polynomials (algebra/mpolyz.h).
  */
 
 #include <algorithm>
-#include <cstdlib>
-#include <cstring>
 #include <memory>
 #include <optional>
-#ifdef REGINA_HAVE_FLINT
-// FLINT 3.2 and later declare fmpz_set_mpz() and fmpz_get_mpz() only if
-// <gmp.h> has already been included, so it must come first.
-#include <gmp.h>
-#include <flint/fmpz.h>
-#include <flint/fmpz_mpoly.h>
-#endif
 
 #include "algebra/cellulardata.h"
 #include "algebra/grouppresentation.h"
@@ -83,163 +71,9 @@ namespace {
 
 using Mat = std::vector<std::vector<LaurentMV>>;
 
-#ifdef REGINA_HAVE_FLINT
-namespace flintBackend {
-
 /**
- * RAII wrappers for FLINT objects.
- */
-struct Ctx {
-    fmpz_mpoly_ctx_t ctx;
-    explicit Ctx(slong n) { fmpz_mpoly_ctx_init(ctx, n, ORD_LEX); }
-    ~Ctx() { fmpz_mpoly_ctx_clear(ctx); }
-    Ctx(const Ctx&) = delete;
-    Ctx& operator = (const Ctx&) = delete;
-};
-
-struct Poly {
-    fmpz_mpoly_t p;
-    const Ctx* c;
-    explicit Poly(const Ctx& ctx) : c(&ctx) { fmpz_mpoly_init(p, c->ctx); }
-    Poly(const Poly& o) : c(o.c) {
-        fmpz_mpoly_init(p, c->ctx);
-        fmpz_mpoly_set(p, o.p, c->ctx);
-    }
-    Poly& operator = (const Poly& o) {
-        fmpz_mpoly_set(p, o.p, c->ctx);
-        return *this;
-    }
-    ~Poly() { fmpz_mpoly_clear(p, c->ctx); }
-    bool isZero() const { return fmpz_mpoly_is_zero(p, c->ctx); }
-};
-
-void toFmpz(fmpz_t f, const Integer& x) {
-    if (x.isNative())
-        fmpz_set_si(f, x.longValue());
-    else
-        fmpz_set_mpz(f, x.rawData());
-}
-
-Integer fromFmpz(const fmpz_t f) {
-    mpz_t z;
-    mpz_init(z);
-    fmpz_get_mpz(z, f);
-    Integer ans;
-    ans.setRaw(z);
-    mpz_clear(z);
-    ans.tryReduce();
-    return ans;
-}
-
-/**
- * Converts p, all of whose exponents must be non-negative.
- */
-Poly toFlint(const LaurentMV& p, const Ctx& ctx) {
-    Poly ans(ctx);
-    size_t n = p.countVariables();
-    std::vector<ulong> e(n);
-    fmpz_t c;
-    fmpz_init(c);
-    for (const auto& [exp, coeff] : p.terms()) {
-        for (size_t i = 0; i < n; ++i) {
-            if (exp[i] < 0)
-                throw ImpossibleScenario("alexanderPolynomial(): negative "
-                    "exponent after shifting");
-            e[i] = exp[i];
-        }
-        toFmpz(c, coeff);
-        fmpz_mpoly_set_coeff_fmpz_ui(ans.p, c, e.data(), ctx.ctx);
-    }
-    fmpz_clear(c);
-    return ans;
-}
-
-LaurentMV fromFlint(const Poly& p, size_t n) {
-    LaurentMV ans(n);
-    slong len = fmpz_mpoly_length(p.p, p.c->ctx);
-    std::vector<slong> e(n);
-    fmpz_t c;
-    fmpz_init(c);
-    for (slong i = 0; i < len; ++i) {
-        fmpz_mpoly_get_term_coeff_fmpz(c, p.p, i, p.c->ctx);
-        fmpz_mpoly_get_term_exp_si(e.data(), p.p, i, p.c->ctx);
-        ans.addTerm(LaurentMV::Exponent(e.begin(), e.end()), fromFmpz(c));
-    }
-    fmpz_clear(c);
-    return ans;
-}
-
-/**
- * The determinant of a square matrix by fraction-free (Bareiss)
- * elimination.  The matrix is destroyed.
- */
-Poly determinant(std::vector<std::vector<Poly>>& a, const Ctx& ctx) {
-    size_t n = a.size();
-    Poly one(ctx);
-    fmpz_mpoly_one(one.p, ctx.ctx);
-    if (n == 0)
-        return one;
-    Poly prev(one);
-    bool negate = false;
-    Poly t1(ctx), t2(ctx);
-    for (size_t k = 0; k + 1 < n; ++k) {
-        if (a[k][k].isZero()) {
-            size_t r = k + 1;
-            while (r < n && a[r][k].isZero())
-                ++r;
-            if (r == n)
-                return Poly(ctx);
-            std::swap(a[r], a[k]);
-            negate = ! negate;
-        }
-        for (size_t i = k + 1; i < n; ++i) {
-            for (size_t j = k + 1; j < n; ++j) {
-                fmpz_mpoly_mul(t1.p, a[i][j].p, a[k][k].p, ctx.ctx);
-                fmpz_mpoly_mul(t2.p, a[i][k].p, a[k][j].p, ctx.ctx);
-                fmpz_mpoly_sub(t1.p, t1.p, t2.p, ctx.ctx);
-                if (! fmpz_mpoly_divides(a[i][j].p, t1.p, prev.p, ctx.ctx))
-                    throw ImpossibleScenario("alexanderPolynomial(): "
-                        "inexact Bareiss division");
-            }
-        }
-        prev = a[k][k];
-    }
-    Poly ans(a[n - 1][n - 1]);
-    if (negate)
-        fmpz_mpoly_neg(ans.p, ans.p, ctx.ctx);
-    return ans;
-}
-
-/**
- * The FLINT backend for the minor routines below.
- */
-struct Backend {
-    using P = Poly;
-    Ctx ctx;
-    Backend(size_t mu, const Mat&) : ctx(mu) {}
-    P from(const LaurentMV& x) const { return toFlint(x, ctx); }
-    LaurentMV to(const P& x, size_t mu) const { return fromFlint(x, mu); }
-    P det(std::vector<std::vector<P>>& a) const { return determinant(a, ctx); }
-    bool isZero(const P& x) const { return x.isZero(); }
-    bool isOne(const P& x) const { return fmpz_mpoly_is_one(x.p, ctx.ctx); }
-    P gcd(const P& a, const P& b) const {
-        P ans(ctx);
-        if (! fmpz_mpoly_gcd(ans.p, a.p, b.p, ctx.ctx))
-            throw ImpossibleScenario("alexanderPolynomial(): FLINT gcd "
-                "failed");
-        return ans;
-    }
-    bool divides(const P& g, const P& x) const {
-        P q(ctx);
-        return fmpz_mpoly_divides(q.p, x.p, g.p, ctx.ctx);
-    }
-};
-
-} // namespace flintBackend
-#endif
-
-/**
- * The native backend: packed polynomials, in a context wide enough for
+ * The polynomial arithmetic for the minor routines below: packed
+ * polynomials (algebra/mpolyz.h), in a context wide enough for
  * every minor of the matrix (and Bareiss's products before division).
  * The gcd can outgrow it; the callers then start again with a wider one.
  */
@@ -276,15 +110,6 @@ struct NativeBackend {
         return detail::divExact(q, x, g);
     }
 };
-
-bool useFlint() {
-#ifdef REGINA_HAVE_FLINT
-    const char* b = std::getenv("REGINA_ALEXANDER_BACKEND");
-    return b && std::strcmp(b, "flint") == 0;
-#else
-    return false;
-#endif
-}
 
 /**
  * Removes the row and column of each unit entry, replacing the rest of
@@ -526,11 +351,6 @@ LaurentMV CellularData::alexanderPolynomial() const {
     shiftToPolynomials(m, mu);
 
     LaurentMV ans;
-#ifdef REGINA_HAVE_FLINT
-    if (useFlint())
-        ans = minorGcd(flintBackend::Backend(mu, m), m, mu);
-    else
-#endif
     for (unsigned long extra = 1; ; extra *= 4) {
         try {
             ans = minorGcd(NativeBackend(mu, m, extra), m, mu);
@@ -650,10 +470,6 @@ LaurentIdealMV CellularData::alexanderElementaryIdeal(size_t k,
         return LaurentIdealMV(mu);
     shiftToPolynomials(m, mu);
 
-#ifdef REGINA_HAVE_FLINT
-    if (useFlint())
-        return minorIdeal(flintBackend::Backend(mu, m), m, mu, size, options);
-#endif
     for (unsigned long extra = 1; ; extra *= 4) {
         try {
             return minorIdeal(NativeBackend(mu, m, extra), m, mu, size,
