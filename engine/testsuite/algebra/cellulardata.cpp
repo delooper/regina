@@ -2361,26 +2361,26 @@ TEST(CellularDataTest, cohomologyRing) {
         ASSERT_NE(copy.cohomologyRing(), nullptr);
         EXPECT_EQ(copy.cohomologyRing()->str(), expect);
     };
-    check("S^3", Example<3>::threeSphere(), "Z[x3], |x3| = 3");
+    check("S^3", Example<3>::threeSphere(), "Lambda_Z[x3], |x3| = 3");
     check("RP^3", Example<3>::lens(2, 1),
-        "Z[x2, x3]/(2x2, x2^2, x2x3), |x2| = 2, |x3| = 3");
+        "(Z[x2] (x) Lambda_Z[x3])/(2x2, x2^2, x2x3), |x2| = 2, |x3| = 3");
     check("L(5,2)", Example<3>::lens(5, 2),
-        "Z[x2, x3]/(5x2, x2^2, x2x3), |x2| = 2, |x3| = 3");
+        "(Z[x2] (x) Lambda_Z[x3])/(5x2, x2^2, x2x3), |x2| = 2, |x3| = 3");
     check("S^2 x S^1", Example<3>::s2xs1(),
-        "Z[x1, x2]/(x2^2), |x1| = 1, |x2| = 2");
+        "(Z[x2] (x) Lambda_Z[x1])/(x2^2), |x1| = 1, |x2| = 2");
     check("RP^2 x S^1", Example<3>::rp2xs1(),
-        "Z[x1, x2]/(2x2, x2^2), |x1| = 1, |x2| = 2");
+        "(Z[x2] (x) Lambda_Z[x1])/(2x2, x2^2), |x1| = 1, |x2| = 2");
     check("T^3", Example<3>::threeTorus(),
-        "Z[x1, y1, z1], |x1| = |y1| = |z1| = 1");
-    check("solid torus", Example<3>::lst(1, 2), "Z[x1], |x1| = 1");
-    check("figure eight", Example<3>::figureEight(), "Z[x1], |x1| = 1");
+        "Lambda_Z[x1, y1, z1], |x1| = |y1| = |z1| = 1");
+    check("solid torus", Example<3>::lst(1, 2), "Lambda_Z[x1], |x1| = 1");
+    check("figure eight", Example<3>::figureEight(), "Lambda_Z[x1], |x1| = 1");
     check("Hopf", ExampleLink::hopf().complement(),
-        "Z[x1, y1], |x1| = |y1| = 1");
+        "Lambda_Z[x1, y1], |x1| = |y1| = 1");
     check("S^4", Example<4>::fourSphere(), "Z[x4]/(x4^2), |x4| = 4");
     check("RP^4", Example<4>::rp4(), "Z[x2]/(2x2, x2^3), |x2| = 2");
     check("CP^2", Example<4>::cp2(), "Z[x2]/(x2^3), |x2| = 2");
     check("S^3 x S^1", Example<4>::s3xs1(),
-        "Z[x1, x3], |x1| = 1, |x3| = 3");
+        "Lambda_Z[x1, x3], |x1| = 1, |x3| = 3");
 
     // Basis-dependent cases: check the shape.  For S^2 x S^2 and
     // CP^2 # -CP^2, two generators in degree 2 and two relations in
@@ -2411,6 +2411,18 @@ TEST(CellularDataTest, cohomologyRing) {
             "x<sub>2</sub><sup>3</sup>), &nbsp; |x<sub>2</sub>|&nbsp;=&nbsp;2");
     }
     {
+        // Odd generators form an exterior algebra, written as such.
+        CellularData c(Example<3>::s2xs1());
+        EXPECT_EQ(c.cohomologyRing()->tex(),
+            "(\\mathbb{Z}[x_{2}] \\otimes \\Lambda_{\\mathbb{Z}}[x_{1}])"
+            "/(x_{2}^{2}),\\quad |x_{1}| = 1,\\ |x_{2}| = 2");
+        EXPECT_EQ(c.cohomologyRing()->html(),
+            "(&#8484;[x<sub>2</sub>] &otimes; "
+            "&Lambda;<sub>&#8484;</sub>[x<sub>1</sub>])/"
+            "(x<sub>2</sub><sup>2</sup>), &nbsp; "
+            "|x<sub>1</sub>|&nbsp;=&nbsp;1, |x<sub>2</sub>|&nbsp;=&nbsp;2");
+    }
+    {
         // Generator names: x, y, z, a, ... within a degree, and x_{d,i}
         // once a degree has more than 26 generators.
         using CRP = CohomologyRingPresentation;
@@ -2421,14 +2433,14 @@ TEST(CellularDataTest, cohomologyRing) {
             return CRP(std::move(gens), {});
         };
         CRP four = make(4);
-        EXPECT_EQ(four.str(), "Z[x1, y1, z1, a1], "
+        EXPECT_EQ(four.str(), "Lambda_Z[x1, y1, z1, a1], "
             "|x1| = |y1| = |z1| = |a1| = 1");
         EXPECT_NE(four.tex().find("z_{1},\\ a_{1}]"), std::string::npos);
         EXPECT_NE(four.html().find("a<sub>1</sub>]"), std::string::npos);
         std::string s26 = make(26).str();
         EXPECT_EQ(s26.substr(s26.find("w1"), 3), "w1]");
         std::string s27 = make(27).str();
-        EXPECT_EQ(s27.substr(0, 16), "Z[x1_1, x1_2, x1");
+        EXPECT_EQ(s27.substr(0, 23), "Lambda_Z[x1_1, x1_2, x1");
         EXPECT_NE(s27.find("x1_27]"), std::string::npos);
     }
     {

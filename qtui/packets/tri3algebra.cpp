@@ -843,6 +843,10 @@ Tri3CellularInfoUI::Tri3CellularInfoUI(
     CohomologyRing->setTextFormat(Qt::RichText);
     CohomologyRing->setWordWrap(true);
     CohomologyRing->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    // Word-wrapped labels ask for little width; give the presentation
+    // enough room that short rings fit on one line.
+    CohomologyRing->setMinimumWidth(
+        CohomologyRing->fontMetrics().averageCharWidth() * 45);
     ringLayout->addWidget(CohomologyRing, 1);
     btnRing = new QPushButton(QObject::tr("Cancel"), ringBox);
     btnRing->setToolTip(QObject::tr("Stop computing the cohomology ring"));
@@ -860,9 +864,12 @@ Tri3CellularInfoUI::Tri3CellularInfoUI(
                 "y<sub>d</sub>, z<sub>d</sub>, a<sub>d</sub>, ... "
                 "(or x<sub>d,1</sub>, x<sub>d,2</sub>, ... if there "
                 "are more than 26).  "
-                "Generators of odd degree anticommute and the rest "
-                "commute, so the ring is a quotient of a free "
-                "graded-commutative ring by the relations shown.  "
+                "Generators of odd degree anticommute and square to "
+                "zero, and the rest commute, so the ring is a quotient of "
+                "&#8484;[even generators] &otimes; "
+                "&Lambda;<sub>&#8484;</sub>[odd generators] (an exterior "
+                "algebra on the odd generators) by the relations "
+                "shown.  "
                 "For bounded or ideal triangulations this is the "
                 "cohomology of the compact manifold.<p>"
                 "The generators lift a basis of the indecomposable "

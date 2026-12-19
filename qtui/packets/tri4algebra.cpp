@@ -805,7 +805,10 @@ Tri4CellularInfoUI::Tri4CellularInfoUI(
         "product.  The generators of degree d are x<sub>d</sub>, "
         "y<sub>d</sub>, z<sub>d</sub>, a<sub>d</sub>, ... (or "
         "x<sub>d,1</sub>, x<sub>d,2</sub>, ... if there are more than "
-        "26).  Generators of odd degree anticommute and the rest commute.  "
+        "26).  Generators of odd degree anticommute and square to zero, "
+        "and the rest commute, so the ring is a quotient of "
+        "&#8484;[even generators] &otimes; &Lambda;<sub>&#8484;</sub>[odd "
+        "generators] (an exterior algebra on the odd generators).  "
         "The presentation is unique only up to a change of basis."),
         btnRingTeX);
     Comments = addRow(tr("Comments: "), tr("For closed orientable "

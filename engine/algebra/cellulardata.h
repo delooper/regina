@@ -120,7 +120,13 @@ namespace detail {
  * Generators are named by degree: those of degree d are x_d, y_d, z_d,
  * a_d, b_d, ... in order (so a degree with a single generator just has
  * x_d), and a degree with more than 26 generators uses x_{d,1}, x_{d,2},
- * ... instead.  For example, the 3-torus gives Z[x_1, y_1, z_1].
+ * ... instead.
+ *
+ * In the text forms, Lambda is written as Z[even generators] tensored
+ * with the exterior algebra Lambda_Z[odd generators], and the degree of
+ * every generator is listed after the relations.  For example, the
+ * 3-torus gives Lambda_Z[x_1, y_1, z_1], S^2 x S^1 gives
+ * (Z[x_2] (x) Lambda_Z[x_1]) / (x_2^2), and CP^2 gives Z[x_2] / (x_2^3).
  *
  * Monomials are written as exponent vectors, one entry per generator, in
  * the order of the generators; a monomial means the product of its
@@ -196,7 +202,8 @@ class CohomologyRingPresentation {
 
         /**
          * The presentation as a TeX (math mode) string, such as
-         * \c "\mathbb{Z}[x_{2}]/(2x_{2},\ x_{2}^{3}),\quad |x_{2}|=2".
+         * \c "\mathbb{Z}[x_{2}]/(2x_{2},\ x_{2}^{3}),\quad |x_{2}| = 2"
+         * or \c "\Lambda_{\mathbb{Z}}[x_{1}],\quad |x_{1}| = 1".
          */
         std::string tex() const;
         /**
@@ -204,7 +211,11 @@ class CohomologyRingPresentation {
          * (using sub- and superscripts).
          */
         std::string html() const;
-        /** The presentation as plain text, such as "Z[x2]/(2x2, x2^3), |x2|=2". */
+        /**
+         * The presentation as plain text, such as
+         * "Z[x2]/(2x2, x2^3), |x2| = 2" or
+         * "(Z[x2] (x) Lambda_Z[x1])/(x2^2), |x1| = 1, |x2| = 2".
+         */
         std::string str() const;
 
         /**

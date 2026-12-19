@@ -471,13 +471,34 @@ namespace {
             s == Style::HTML ? "&#8484;" : "Z");
         std::string sep = (s == Style::TeX ? ",\\ " : ", ");
         std::ostringstream out;
-        out << Z;
         if (gens.empty())
-            return out.str();
-        out << "[";
-        for (size_t i = 0; i < gens.size(); ++i)
-            out << (i ? sep : "") << genName(gens[i], s);
-        out << "]";
+            return Z;
+
+        // The free graded-commutative ring: a polynomial ring on the
+        // even generators, tensored with an exterior algebra on the odd
+        // ones (which anticommute and square to zero).
+        std::string evens, odds;
+        for (const auto& g : gens) {
+            std::string& list = (g.degree % 2 ? odds : evens);
+            if (! list.empty())
+                list += sep;
+            list += genName(g, s);
+        }
+        std::string lambda = (s == Style::TeX ? "\\Lambda_{\\mathbb{Z}}" :
+            s == Style::HTML ? "&Lambda;<sub>&#8484;</sub>" : "Lambda_Z");
+        std::string tensor = (s == Style::TeX ? " \\otimes " :
+            s == Style::HTML ? " &otimes; " : " (x) ");
+        std::string base;
+        if (! evens.empty())
+            base = Z + "[" + evens + "]";
+        if (! odds.empty())
+            base += (evens.empty() ? "" : tensor) + lambda + "[" + odds + "]";
+        bool both = ! (evens.empty() || odds.empty());
+        if (both && ! p.relations().empty())
+            out << "(" << base << ")";
+        else
+            out << base;
+
         if (! p.relations().empty()) {
             out << "/(";
             bool firstRel = true;
