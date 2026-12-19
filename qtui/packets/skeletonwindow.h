@@ -36,6 +36,8 @@
 #ifndef __SKELETONWINDOW_H
 #define __SKELETONWINDOW_H
 
+#include <optional>
+#include <string>
 #include "packet/packet.h"
 #include "triangulation/forward.h"
 
@@ -45,6 +47,7 @@
 #include <QTreeView>
 
 class PacketUI;
+class QPushButton;
 class QTreeView;
 
 /**
@@ -89,6 +92,20 @@ class SkeletalModel : public QAbstractItemModel {
         void rebuild();
 
         /**
+         * Pictures of face links.  Models whose faces have links that
+         * can be drawn (vertices of 3-manifold triangulations and edges
+         * of 4-manifold triangulations) override these.
+         *
+         * linkSVG() returns no value if the link of the face in the
+         * given row is not a disc or a sphere.
+         */
+        virtual bool canDrawLinks() const { return false; }
+        virtual std::optional<std::string> linkSVG(int /* row */) const {
+            return std::nullopt;
+        }
+        virtual QString faceName(int row) const;
+
+        /**
          * Overrides for describing data in the model.
          */
         QModelIndex index(int row, int column,
@@ -118,6 +135,7 @@ class SkeletonWindow : public QDialog, public regina::PacketListener {
          * Internal components
          */
         QTreeView* table;
+        QPushButton* drawBtn { nullptr };
 
     public:
         /**
@@ -138,6 +156,13 @@ class SkeletonWindow : public QDialog, public regina::PacketListener {
         void packetWasChanged(regina::Packet& packet) override;
         void packetWasRenamed(regina::Packet& packet) override;
         void packetBeingDestroyed(regina::PacketShell packet) override;
+
+    private:
+        /**
+         * Draw the link of the selected face in a new viewer window.
+         */
+        void drawLink();
+        void updateDrawButton();
 };
 
 /**
@@ -169,6 +194,9 @@ class Vertex3Model : public SkeletalModel {
          */
         QString name() const override;
         QString overview() const override;
+        bool canDrawLinks() const override { return true; }
+        std::optional<std::string> linkSVG(int row) const override;
+        QString faceName(int row) const override;
 
         /**
          * Overrides for describing data in the model.
@@ -509,6 +537,9 @@ class Edge4Model : public SkeletalModel {
          */
         QString name() const override;
         QString overview() const override;
+        bool canDrawLinks() const override { return true; }
+        std::optional<std::string> linkSVG(int row) const override;
+        QString faceName(int row) const override;
 
         /**
          * Overrides for describing data in the model.

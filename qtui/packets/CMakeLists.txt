@@ -7,6 +7,7 @@ SET ( FILES
   eltmovedialog2.cpp
   eltmovedialog3.cpp
   eltmovedialog4.cpp
+  facelinkviewer.cpp
   facetgraphtab.cpp
   filtercomb.cpp
   filtercreator.cpp

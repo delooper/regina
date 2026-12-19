@@ -33,13 +33,16 @@
 #include "triangulation/dim4.h"
 
 #include "skeletonwindow.h"
+#include "facelinkviewer.h"
 #include "../packetui.h"
+#include "../reginasupport.h"
 
 #include <QAbstractButton>
 #include <QApplication>
 #include <QDialogButtonBox>
 #include <QHeaderView>
 #include <QLayout>
+#include <QPushButton>
 #include <QPainter>
 #include <QScreen>
 #include <QScrollBar>
@@ -122,6 +125,26 @@ SkeletonWindow::SkeletonWindow(PacketUI* packetUI,
     layout->addWidget(table, 1);
 
     auto* buttonBox = new QDialogButtonBox(QDialogButtonBox::Close);
+    if (model->canDrawLinks()) {
+        table->setSelectionMode(QAbstractItemView::SingleSelection);
+        table->setSelectionBehavior(QAbstractItemView::SelectRows);
+        drawBtn = buttonBox->addButton(tr("Draw Link..."),
+            QDialogButtonBox::ActionRole);
+        drawBtn->setToolTip(tr("Draw the link of the selected %1").arg(
+            model->faceName(0).section(' ', 0, 0)));
+        drawBtn->setWhatsThis(tr("<qt>Draw the link of the selected face "
+            "as a planar diagram, in a new window that you can zoom, "
+            "copy and save as SVG.<p>"
+            "Only links that are discs or spheres can be drawn.</qt>"));
+        connect(drawBtn, &QPushButton::clicked, this,
+            &SkeletonWindow::drawLink);
+        connect(table, &QTreeView::doubleClicked, this,
+            &SkeletonWindow::drawLink);
+        connect(table->selectionModel(),
+            &QItemSelectionModel::selectionChanged, this,
+            &SkeletonWindow::updateDrawButton);
+        updateDrawButton();
+    }
     layout->addWidget(buttonBox);
 
     regina::Packet* p = packetUI->getPacket();
@@ -134,8 +157,54 @@ SkeletonWindow::SkeletonWindow(PacketUI* packetUI,
 
     p->listen(this);
 
-    // Only one button to press (Close).
-    connect(buttonBox, &QDialogButtonBox::clicked, this, &QDialog::accept);
+    connect(buttonBox, &QDialogButtonBox::rejected, this, &QDialog::accept);
+}
+
+void SkeletonWindow::updateDrawButton() {
+    if (drawBtn)
+        drawBtn->setEnabled(table->selectionModel()->hasSelection());
+}
+
+void SkeletonWindow::drawLink() {
+    if (! table->selectionModel()->hasSelection())
+        return;
+    int row = table->selectionModel()->selectedRows().front().row();
+    QString name = model->faceName(row);
+
+    std::optional<std::string> svg = model->linkSVG(row);
+    if (! svg) {
+        ReginaSupport::info(this,
+            tr("I can only draw links that are discs or spheres."),
+            tr("The link of %1 is neither a disc nor a sphere.").arg(name));
+        return;
+    }
+    auto* v = new FaceLinkViewer(this, QByteArray::fromStdString(*svg),
+        tr("Link of %1").arg(name));
+    v->show();
+}
+
+QString SkeletalModel::faceName(int row) const {
+    return tr("face %1").arg(row);
+}
+
+QString Vertex3Model::faceName(int row) const {
+    return tr("vertex %1").arg(row);
+}
+
+std::optional<std::string> Vertex3Model::linkSVG(int row) const {
+    if (row < 0 || row >= static_cast<int>(tri->countVertices()))
+        return std::nullopt;
+    return tri->vertex(row)->linkSVG();
+}
+
+QString Edge4Model::faceName(int row) const {
+    return tr("edge %1").arg(row);
+}
+
+std::optional<std::string> Edge4Model::linkSVG(int row) const {
+    if (row < 0 || row >= static_cast<int>(tri->countEdges()))
+        return std::nullopt;
+    return tri->edge(row)->linkSVG();
 }
 
 void SkeletonWindow::refresh() {
