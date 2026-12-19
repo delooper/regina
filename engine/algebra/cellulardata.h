@@ -117,6 +117,11 @@ namespace detail {
  * invariant factor, so their number in each degree is the least possible
  * for this set of generators.
  *
+ * Generators are named by degree: those of degree d are x_d, y_d, z_d,
+ * a_d, b_d, ... in order (so a degree with a single generator just has
+ * x_d), and a degree with more than 26 generators uses x_{d,1}, x_{d,2},
+ * ... instead.  For example, the 3-torus gives Z[x_1, y_1, z_1].
+ *
  * Monomials are written as exponent vectors, one entry per generator, in
  * the order of the generators; a monomial means the product of its
  * generators in that order.

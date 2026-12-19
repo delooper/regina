@@ -428,18 +428,27 @@ const CohomologyRingPresentation* CellularData::cohomologyRing() const {
 namespace {
     enum class Style { TeX, HTML, Plain };
 
+    // Letters for the generators of one degree, in order: x, y, z, then
+    // the rest of the alphabet.
+    constexpr const char* genLetters = "xyzabcdefghijklmnopqrstuvw";
+
     std::string genName(const CohomologyRingPresentation::Generator& g,
             Style s) {
-        std::ostringstream out;
+        // Generators of degree d are x_d, y_d, z_d, a_d, ...; a degree
+        // with more than 26 generators uses x_{d,1}, x_{d,2}, ... instead.
+        bool letters = (g.ofDegree <= 26);
+        char letter = (letters ? genLetters[g.index - 1] : 'x');
         std::string sub = std::to_string(g.degree);
-        if (g.ofDegree > 1)
+        if (! letters)
             sub += "," + std::to_string(g.index);
+        std::ostringstream out;
         switch (s) {
-            case Style::TeX: out << "x_{" << sub << "}"; break;
-            case Style::HTML: out << "x<sub>" << sub << "</sub>"; break;
+            case Style::TeX: out << letter << "_{" << sub << "}"; break;
+            case Style::HTML: out << letter << "<sub>" << sub << "</sub>";
+                break;
             case Style::Plain:
-                out << "x" << std::to_string(g.degree);
-                if (g.ofDegree > 1)
+                out << letter << g.degree;
+                if (! letters)
                     out << "_" << g.index;
                 break;
         }

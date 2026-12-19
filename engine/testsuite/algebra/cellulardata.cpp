@@ -2371,11 +2371,11 @@ TEST(CellularDataTest, cohomologyRing) {
     check("RP^2 x S^1", Example<3>::rp2xs1(),
         "Z[x1, x2]/(2x2, x2^2), |x1| = 1, |x2| = 2");
     check("T^3", Example<3>::threeTorus(),
-        "Z[x1_1, x1_2, x1_3], |x1_1| = |x1_2| = |x1_3| = 1");
+        "Z[x1, y1, z1], |x1| = |y1| = |z1| = 1");
     check("solid torus", Example<3>::lst(1, 2), "Z[x1], |x1| = 1");
     check("figure eight", Example<3>::figureEight(), "Z[x1], |x1| = 1");
     check("Hopf", ExampleLink::hopf().complement(),
-        "Z[x1_1, x1_2], |x1_1| = |x1_2| = 1");
+        "Z[x1, y1], |x1| = |y1| = 1");
     check("S^4", Example<4>::fourSphere(), "Z[x4]/(x4^2), |x4| = 4");
     check("RP^4", Example<4>::rp4(), "Z[x2]/(2x2, x2^3), |x2| = 2");
     check("CP^2", Example<4>::cp2(), "Z[x2]/(x2^3), |x2| = 2");
@@ -2409,6 +2409,27 @@ TEST(CellularDataTest, cohomologyRing) {
         EXPECT_EQ(c.cohomologyRing()->html(),
             "&#8484;[x<sub>2</sub>]/(2x<sub>2</sub>, "
             "x<sub>2</sub><sup>3</sup>), &nbsp; |x<sub>2</sub>|&nbsp;=&nbsp;2");
+    }
+    {
+        // Generator names: x, y, z, a, ... within a degree, and x_{d,i}
+        // once a degree has more than 26 generators.
+        using CRP = CohomologyRingPresentation;
+        auto make = [](size_t n) {
+            std::vector<CRP::Generator> gens;
+            for (size_t i = 1; i <= n; ++i)
+                gens.push_back({ 1, i, n, 0, Vector<Integer>(n) });
+            return CRP(std::move(gens), {});
+        };
+        CRP four = make(4);
+        EXPECT_EQ(four.str(), "Z[x1, y1, z1, a1], "
+            "|x1| = |y1| = |z1| = |a1| = 1");
+        EXPECT_NE(four.tex().find("z_{1},\\ a_{1}]"), std::string::npos);
+        EXPECT_NE(four.html().find("a<sub>1</sub>]"), std::string::npos);
+        std::string s26 = make(26).str();
+        EXPECT_EQ(s26.substr(s26.find("w1"), 3), "w1]");
+        std::string s27 = make(27).str();
+        EXPECT_EQ(s27.substr(0, 16), "Z[x1_1, x1_2, x1");
+        EXPECT_NE(s27.find("x1_27]"), std::string::npos);
     }
     {
         // Disconnected or empty: no presentation.
