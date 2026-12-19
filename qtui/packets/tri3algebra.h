@@ -115,6 +115,16 @@ class Tri3HomologyFundUI : public QObject, public PacketViewerTab {
          * Update the static labels according to current unicode preferences.
          */
         void refreshLabels();
+
+        /**
+         * Compute and display the integral cohomology ring.
+         */
+        void computeRing();
+
+        /**
+         * Copy the TeX form of the cohomology ring to the clipboard.
+         */
+        void copyRingTeX();
 };
 
 /**
@@ -187,6 +197,10 @@ class Tri3CellularInfoUI: public QObject, public PacketViewerTab {
         QLabel* TorForLegendre; // the odd p-torsion Legendre symbol vector
         QLabel* EmbeddingComments; // comments on what the manifold may
                                    // or may not embed in.
+        QLabel* CohomologyRing; // presentation of H^*(M; Z) as a ring
+        QPushButton* btnRing;   // compute the ring on demand
+        QPushButton* btnRingTeX; // copy the ring presentation as TeX
+        QString ringTeX;        // TeX of the presentation, once computed
 
     public:
         /**
@@ -212,6 +226,16 @@ class Tri3CellularInfoUI: public QObject, public PacketViewerTab {
          * Update the static labels according to current unicode preferences.
          */
         void refreshLabels();
+
+        /**
+         * Compute and display the integral cohomology ring.
+         */
+        void computeRing();
+
+        /**
+         * Copy the TeX form of the cohomology ring to the clipboard.
+         */
+        void copyRingTeX();
 };
 
 #endif

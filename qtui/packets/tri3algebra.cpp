@@ -29,12 +29,14 @@
  **************************************************************************/
 
 // Regina core includes:
+#include "algebra/cellulardata.h"
 #include "algebra/grouppresentation.h"
 #include "algebra/markedabeliangroup.h"
 #include "maths/numbertheory.h"
 #include "progress/progresstracker.h"
 #include "triangulation/dim3.h"
 #include "triangulation/dim3/homologicaldata.h"
+#include "utilities/exception.h"
 
 // UI includes:
 #include "columnlayout.h"
@@ -45,9 +47,13 @@
 #include "reginasupport.h"
 #include "../progressdialogs.h"
 
+#include <optional>
 #include <thread>
+#include <QApplication>
+#include <QClipboard>
 #include <QDir>
 #include <QFileInfo>
+#include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
 #include <QLayout>
@@ -517,7 +523,31 @@ bool Tri3TuraevViroUI::calculateInvariant(unsigned long r, bool parity) {
 /** These routines puts up the interface for the detailed cellular information
         and it is a submenu of the Algebra menu. **/
 
+// Triangulations up to this size get their cohomology ring computed as
+// soon as the tab is shown; larger ones wait for the Compute button.
+static constexpr size_t autoRingSize = 25;
+
 void Tri3CellularInfoUI::refresh() {
+    ringTeX.clear();
+    btnRingTeX->setEnabled(false);
+    if (! tri->isValid()) {
+        CohomologyRing->setText(QObject::tr("Invalid Triangulation"));
+        btnRing->setEnabled(false);
+    } else if (tri->isEmpty()) {
+        CohomologyRing->setText(QObject::tr("Triangulation is empty."));
+        btnRing->setEnabled(false);
+    } else if (! tri->isConnected()) {
+        CohomologyRing->setText(QObject::tr("Triangulation is disconnected."));
+        btnRing->setEnabled(false);
+    } else if (tri->size() <= autoRingSize) {
+        btnRing->setEnabled(false);
+        computeRing();
+    } else {
+        CohomologyRing->setText(QObject::tr("<qt><i>Not computed (this "
+            "can be slow for large triangulations).</i></qt>"));
+        btnRing->setEnabled(true);
+    }
+
     if (tri->isValid()) {
         bool unicode = ReginaPrefSet::global().displayUnicode;
 
@@ -642,7 +672,7 @@ Tri3CellularInfoUI::Tri3CellularInfoUI(
 
     auto* homologyGrid = new QGridLayout(grid);
     homologyGrid->setRowStretch(0, 1);
-    homologyGrid->setRowStretch(11, 1);
+    homologyGrid->setRowStretch(12, 1);
     homologyGrid->setColumnStretch(0, 1);
     homologyGrid->setColumnStretch(2, 1); // Give the embeddability comment
                                        // a little room to breathe.
@@ -783,6 +813,47 @@ Tri3CellularInfoUI::Tri3CellularInfoUI(
     label->setWhatsThis(msg);
     EmbeddingComments->setWhatsThis(msg);
 
+    label = new QLabel(QObject::tr("Cohomology ring: "), grid);
+    label->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+    homologyGrid->addWidget(label, 11, 1, Qt::AlignTop);
+    auto* ringBox = new QWidget(grid);
+    auto* ringLayout = new QHBoxLayout(ringBox);
+    ringLayout->setContentsMargins(0, 0, 0, 0);
+    CohomologyRing = new QLabel(ringBox);
+    CohomologyRing->setTextFormat(Qt::RichText);
+    CohomologyRing->setWordWrap(true);
+    CohomologyRing->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    ringLayout->addWidget(CohomologyRing, 1);
+    btnRing = new QPushButton(QObject::tr("Compute"), ringBox);
+    btnRing->setToolTip(QObject::tr("Compute the cohomology ring"));
+    ringLayout->addWidget(btnRing);
+    btnRingTeX = new QPushButton(QObject::tr("Copy TeX"), ringBox);
+    btnRingTeX->setToolTip(QObject::tr(
+        "Copy this presentation to the clipboard as TeX"));
+    ringLayout->addWidget(btnRingTeX);
+    homologyGrid->addWidget(ringBox, 11, 2);
+    msg = QObject::tr("<qt>A presentation of the cohomology ring "
+                "H<sup>*</sup>(M; &#8484;) with integer coefficients, "
+                "under the cup product.  "
+                "Each generator x<sub>d</sub> (or x<sub>d,i</sub>) "
+                "has degree d, as listed after the presentation.  "
+                "Generators of odd degree anticommute and the rest "
+                "commute, so the ring is a quotient of a free "
+                "graded-commutative ring by the relations shown.  "
+                "For bounded or ideal triangulations this is the "
+                "cohomology of the compact manifold.<p>"
+                "The generators lift a basis of the indecomposable "
+                "classes, so the presentation is unique only up to a "
+                "change of basis.  Use <i>Copy TeX</i> to copy it for "
+                "typesetting.</qt>");
+    label->setWhatsThis(msg);
+    CohomologyRing->setWhatsThis(msg);
+
+    connect(btnRing, &QPushButton::clicked,
+        this, &Tri3CellularInfoUI::computeRing);
+    connect(btnRingTeX, &QPushButton::clicked,
+        this, &Tri3CellularInfoUI::copyRingTeX);
+
     refreshLabels();
 
     connect(&ReginaPrefSet::global(), &ReginaPrefSet::preferencesChanged,
@@ -796,6 +867,35 @@ regina::Packet* Tri3CellularInfoUI::getPacket() {
 
 QWidget* Tri3CellularInfoUI::getInterface() {
     return ui;
+}
+
+void Tri3CellularInfoUI::computeRing() {
+    btnRing->setEnabled(false);
+    ringTeX.clear();
+    btnRingTeX->setEnabled(false);
+
+    const regina::CohomologyRingPresentation* ring = nullptr;
+    std::optional<regina::CellularData> cd;
+    try {
+        cd.emplace(*tri);
+        ring = cd->cohomologyRing();
+    } catch (const regina::ReginaException&) {
+        ring = nullptr;
+    }
+
+    if (! ring) {
+        CohomologyRing->setText(QObject::tr("Could not be computed."));
+        return;
+    }
+    CohomologyRing->setText(QString("<qt>%1</qt>").arg(
+        QString::fromStdString(ring->html())));
+    ringTeX = QString::fromStdString(ring->tex());
+    btnRingTeX->setEnabled(true);
+}
+
+void Tri3CellularInfoUI::copyRingTeX() {
+    if (! ringTeX.isEmpty())
+        QApplication::clipboard()->setText(ringTeX);
 }
 
 void Tri3CellularInfoUI::refreshLabels() {
