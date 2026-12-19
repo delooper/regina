@@ -38,10 +38,16 @@
 #include "triangulation/forward.h"
 #include "../packettabui.h"
 
+#include <memory>
+#include <QString>
+
 class GroupWidget;
 class QLabel;
+class QPushButton;
+class QWidget;
 
 namespace regina {
+    class CellularData;
     class Packet;
 };
 
@@ -109,6 +115,82 @@ class Tri4HomologyFundUI : public QObject, public PacketViewerTab {
          * Update the static labels according to current unicode preferences.
          */
         void refreshLabels();
+};
+
+/**
+ * A page for viewing detailed cellular information about a 4-manifold,
+ * in the spirit of the 3-manifold Cellular Info page.
+ *
+ * Cheap rows are always filled in.  The rest (forms, boundary maps,
+ * cup length, the cohomology ring and comments) are computed when the
+ * page refreshes for small triangulations, and otherwise when the user
+ * presses Compute.
+ */
+class Tri4CellularInfoUI : public QObject, public PacketViewerTab {
+    private:
+        /**
+         * Packet details
+         */
+        regina::PacketOf<regina::Triangulation<4>>* tri;
+
+        /**
+         * The cellular data for the current triangulation, if built.
+         */
+        std::unique_ptr<regina::CellularData> data;
+
+        /**
+         * Internal components
+         */
+        QWidget* ui;
+        QLabel* Cells;
+        QLabel* DualCells;
+        QLabel* EulerChar;
+        QLabel* Homology;
+        QLabel* BdryHomology;
+        QLabel* Spin;
+        QLabel* Deferred;        // shown while the slow rows wait
+        QPushButton* btnCompute;
+        QLabel* BdryMap1;
+        QLabel* BdryMap2;
+        QLabel* IntForm;
+        QLabel* Linking;
+        QLabel* BdryLinking;
+        QLabel* CupLength;
+        QLabel* CohomologyRing;
+        QPushButton* btnRingTeX;
+        QLabel* Comments;
+        QString ringTeX;
+
+    public:
+        /**
+         * Constructor and destructor.
+         */
+        Tri4CellularInfoUI(regina::PacketOf<regina::Triangulation<4>>* packet,
+                PacketTabbedViewerTab* useParentUI);
+        ~Tri4CellularInfoUI() override;
+
+        /**
+         * PacketViewerTab overrides.
+         */
+        regina::Packet* getPacket() override;
+        QWidget* getInterface() override;
+        void refresh() override;
+
+    private:
+        /**
+         * Fill in the rows that are slow for large triangulations.
+         */
+        void computeSlow();
+
+        /**
+         * Show a message in every slow row.
+         */
+        void setSlowRows(const QString& msg);
+
+        /**
+         * Copy the TeX form of the cohomology ring to the clipboard.
+         */
+        void copyRingTeX();
 };
 
 #endif
