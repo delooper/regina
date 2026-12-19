@@ -83,13 +83,18 @@
     </varlistentry>
     <varlistentry>
      <term>The FLINT library for number theory
-      (<firstterm>libflint</firstterm>, version 3 or later)</term>
+      (<firstterm>libflint</firstterm>, version 3 or later; optional)</term>
      <listitem><para>
       Look for a package named
       <literal>libflint-dev</literal> or
       <literal>flint-devel</literal>.
-      &regina; uses this for multivariable polynomial arithmetic
-      (for example, multivariable Alexander polynomials).
+      This is optional.  &regina; has its own multivariable polynomial
+      arithmetic for Alexander polynomials and ideals; if FLINT is
+      found, &regina; can use FLINT's instead, for comparison
+      (set the environment variable
+      <literal>REGINA_ALEXANDER_BACKEND</literal> to
+      <literal>flint</literal>).  To build without it, pass
+      <literal>-DDISABLE_FLINT=ON</literal> to <command>cmake</command>.
      </para></listitem>
     </varlistentry>
    </variablelist>

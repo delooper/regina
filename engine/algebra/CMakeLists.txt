@@ -28,6 +28,7 @@ SET ( FILES
   markedabeliangroup.cpp
   laurentmv.cpp
   groebner.cpp
+  mpolyz.cpp
   torsionlinkingform.cpp
   )
 

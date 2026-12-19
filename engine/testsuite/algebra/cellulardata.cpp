@@ -2282,6 +2282,35 @@ TEST(CellularDataTest, alexanderElementaryIdealChain) {
     }
 }
 
+TEST(CellularDataTest, alexanderBackendsAgree) {
+    // Regina's own polynomials and (if Regina was built with it) FLINT
+    // give identical answers.  Without FLINT both runs are native.
+    using regina::ExampleLink;
+    for (const auto& [name, link] : std::vector<std::pair<const char*,
+            regina::Link>>{
+            { "trefoil", ExampleLink::trefoil() },
+            { "Conway", ExampleLink::conway() },
+            { "Whitehead", ExampleLink::whitehead() },
+            { "Borromean", ExampleLink::borromean() } }) {
+        SCOPED_TRACE_CSTRING(name);
+        Triangulation<3> t = link.complement();
+        t.simplify();
+        std::vector<std::string> out[2];
+        for (int flint = 0; flint < 2; ++flint) {
+            if (flint)
+                setenv("REGINA_ALEXANDER_BACKEND", "flint", 1);
+            else
+                unsetenv("REGINA_ALEXANDER_BACKEND");
+            CellularData c(t);
+            out[flint].push_back(c.alexanderPolynomial().str());
+            for (size_t k = 1; k <= 3; ++k)
+                out[flint].push_back(c.alexanderElementaryIdeal(k).str());
+        }
+        unsetenv("REGINA_ALEXANDER_BACKEND");
+        EXPECT_EQ(out[0], out[1]);
+    }
+}
+
 TEST(CellularDataTest, alexanderCaching) {
     // The Alexander matrix is built once per object and kept.  Repeated
     // calls, copies made before and after it is built, and a fresh object

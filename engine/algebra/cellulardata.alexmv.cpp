@@ -47,22 +47,32 @@
  * A, i.e. of its (g-1) x (g-1) minors where g is the number of rows.  For
  * mu = 1 this is the usual Alexander polynomial of the H_1(X~) module.
  *
- * Determinants and gcds over Z[t_1, ..., t_mu] use FLINT's fmpz_mpoly.
+ * Determinants and gcds over Z[t_1, ..., t_mu] use Regina's own packed
+ * polynomials (algebra/mpolyz.h).  If Regina was built with FLINT, its
+ * fmpz_mpoly can be used instead, by setting the environment variable
+ * REGINA_ALEXANDER_BACKEND to "flint"; the answers are the same, and the
+ * switch exists so that the two can be compared.
  */
 
 #include <algorithm>
+#include <cstdlib>
+#include <cstring>
 #include <memory>
+#include <optional>
+#ifdef REGINA_HAVE_FLINT
 // FLINT 3.2 and later declare fmpz_set_mpz() and fmpz_get_mpz() only if
 // <gmp.h> has already been included, so it must come first.
 #include <gmp.h>
 #include <flint/fmpz.h>
 #include <flint/fmpz_mpoly.h>
+#endif
 
 #include "algebra/cellulardata.h"
 #include "algebra/grouppresentation.h"
 #include "algebra/laurentmv.h"
 #include "algebra/groebner.h"
 #include "algebra/markedabeliangroup.h"
+#include "algebra/mpolyz.h"
 #include "triangulation/dim3.h"
 #include "triangulation/dim4.h"
 #include "utilities/exception.h"
@@ -72,6 +82,9 @@ namespace regina {
 namespace {
 
 using Mat = std::vector<std::vector<LaurentMV>>;
+
+#ifdef REGINA_HAVE_FLINT
+namespace flintBackend {
 
 /**
  * RAII wrappers for FLINT objects.
@@ -198,6 +211,82 @@ Poly determinant(std::vector<std::vector<Poly>>& a, const Ctx& ctx) {
 }
 
 /**
+ * The FLINT backend for the minor routines below.
+ */
+struct Backend {
+    using P = Poly;
+    Ctx ctx;
+    Backend(size_t mu, const Mat&) : ctx(mu) {}
+    P from(const LaurentMV& x) const { return toFlint(x, ctx); }
+    LaurentMV to(const P& x, size_t mu) const { return fromFlint(x, mu); }
+    P det(std::vector<std::vector<P>>& a) const { return determinant(a, ctx); }
+    bool isZero(const P& x) const { return x.isZero(); }
+    bool isOne(const P& x) const { return fmpz_mpoly_is_one(x.p, ctx.ctx); }
+    P gcd(const P& a, const P& b) const {
+        P ans(ctx);
+        if (! fmpz_mpoly_gcd(ans.p, a.p, b.p, ctx.ctx))
+            throw ImpossibleScenario("alexanderPolynomial(): FLINT gcd "
+                "failed");
+        return ans;
+    }
+    bool divides(const P& g, const P& x) const {
+        P q(ctx);
+        return fmpz_mpoly_divides(q.p, x.p, g.p, ctx.ctx);
+    }
+};
+
+} // namespace flintBackend
+#endif
+
+/**
+ * The native backend: packed polynomials, in a context wide enough for
+ * every minor of the matrix (and Bareiss's products before division).
+ * The gcd can outgrow it; the callers then start again with a wider one.
+ */
+struct NativeBackend {
+    using P = detail::MPolyZ;
+    std::unique_ptr<detail::MPolyCtx> ctx;
+    NativeBackend(size_t mu, const Mat& m, unsigned long extra = 1) {
+        // A minor has degree at most the sum over rows of each row's
+        // largest degree, in each variable.
+        unsigned long bound = 0;
+        for (size_t v = 0; v < mu; ++v) {
+            unsigned long sum = 0;
+            for (const auto& row : m) {
+                long best = 0;
+                for (const auto& x : row)
+                    for (const auto& t : x.terms())
+                        best = std::max(best, t.first[v]);
+                sum += best;
+            }
+            bound = std::max(bound, sum);
+        }
+        ctx = std::make_unique<detail::MPolyCtx>(mu, (2 * bound + 1) * extra);
+    }
+    P from(const LaurentMV& x) const { return P::fromLaurent(x, *ctx); }
+    LaurentMV to(const P& x, size_t) const { return x.toLaurent(); }
+    P det(std::vector<std::vector<P>>& a) const {
+        return detail::determinant(a, *ctx);
+    }
+    bool isZero(const P& x) const { return x.isZero(); }
+    bool isOne(const P& x) const { return x.isOne(); }
+    P gcd(const P& a, const P& b) const { return detail::gcd(a, b); }
+    bool divides(const P& g, const P& x) const {
+        P q(*ctx);
+        return detail::divExact(q, x, g);
+    }
+};
+
+bool useFlint() {
+#ifdef REGINA_HAVE_FLINT
+    const char* b = std::getenv("REGINA_ALEXANDER_BACKEND");
+    return b && std::strcmp(b, "flint") == 0;
+#else
+    return false;
+#endif
+}
+
+/**
  * Removes the row and column of each unit entry, replacing the rest of
  * the matrix by its Schur complement.  This does not change the module
  * presented, and so does not change its elementary ideals.  Also removes
@@ -303,6 +392,66 @@ void shiftToPolynomials(Mat& m, size_t n) {
 
 } // anonymous namespace
 
+namespace {
+
+/**
+ * The gcd of the (g-1) x (g-1) minors of the g x r matrix m (with
+ * r >= g-1 and non-negative exponents), or 1 as soon as it is a unit.
+ */
+template <class Backend>
+LaurentMV minorGcd(const Backend& B, const Mat& m, size_t mu) {
+    using P = typename Backend::P;
+    size_t g = m.size(), r = m[0].size();
+    std::vector<std::vector<P>> fm;
+    for (const auto& row : m) {
+        std::vector<P> fr;
+        for (const auto& x : row)
+            fr.push_back(B.from(x));
+        fm.push_back(std::move(fr));
+    }
+    std::optional<P> gcd;
+    size_t k = g - 1;
+    std::vector<size_t> cols(k);
+    for (size_t drop = 0; drop < g; ++drop) {
+        for (size_t i = 0; i < k; ++i)
+            cols[i] = i;
+        while (true) {
+            std::vector<std::vector<P>> sub;
+            for (size_t i = 0; i < g; ++i) {
+                if (i == drop)
+                    continue;
+                std::vector<P> row;
+                for (size_t j : cols)
+                    row.push_back(fm[i][j]);
+                sub.push_back(std::move(row));
+            }
+            P d = B.det(sub);
+            if (! B.isZero(d)) {
+                // Most minors are multiples of the gcd so far, and an exact
+                // division is much cheaper than a gcd.
+                if (! gcd)
+                    gcd = d;
+                else if (! B.divides(*gcd, d))
+                    gcd = B.gcd(*gcd, d);
+                if (B.isOne(*gcd))
+                    return LaurentMV(LaurentMV::Exponent(mu, 0), Integer(1));
+            }
+            // next combination of k columns out of r
+            size_t i = k;
+            while (i > 0 && cols[i - 1] == r - k + i - 1)
+                --i;
+            if (i == 0)
+                break;
+            ++cols[i - 1];
+            for (size_t j = i; j < k; ++j)
+                cols[j] = cols[j - 1] + 1;
+        }
+    }
+    return gcd ? B.to(*gcd, mu) : LaurentMV(mu);
+}
+
+} // anonymous namespace
+
 const CellularData::AlexanderMatrixData& CellularData::alexanderMatrixData()
         const {
     if (alexanderMatrixCache)
@@ -376,54 +525,20 @@ LaurentMV CellularData::alexanderPolynomial() const {
         return LaurentMV(mu);
     shiftToPolynomials(m, mu);
 
-    Ctx ctx(mu);
-    std::vector<std::vector<Poly>> fm;
-    for (const auto& row : m) {
-        std::vector<Poly> fr;
-        for (const auto& x : row)
-            fr.push_back(toFlint(x, ctx));
-        fm.push_back(std::move(fr));
-    }
-
-    // gcd of all (g-1) x (g-1) minors.
-    Poly gcd(ctx);
-    size_t k = g - 1;
-    std::vector<size_t> cols(k);
-    for (size_t drop = 0; drop < g; ++drop) {
-        for (size_t i = 0; i < k; ++i)
-            cols[i] = i;
-        while (true) {
-            std::vector<std::vector<Poly>> sub;
-            for (size_t i = 0; i < g; ++i) {
-                if (i == drop)
-                    continue;
-                std::vector<Poly> row;
-                for (size_t j : cols)
-                    row.push_back(fm[i][j]);
-                sub.push_back(std::move(row));
-            }
-            Poly d = determinant(sub, ctx);
-            if (! d.isZero()) {
-                if (gcd.isZero())
-                    gcd = d;
-                else if (! fmpz_mpoly_gcd(gcd.p, gcd.p, d.p, ctx.ctx))
-                    throw ImpossibleScenario("alexanderPolynomial(): "
-                        "FLINT gcd failed");
-                if (fmpz_mpoly_is_one(gcd.p, ctx.ctx))
-                    return LaurentMV(LaurentMV::Exponent(mu, 0), Integer(1));
-            }
-            // next combination of k columns out of r
-            size_t i = k;
-            while (i > 0 && cols[i - 1] == r - k + i - 1)
-                --i;
-            if (i == 0)
-                break;
-            ++cols[i - 1];
-            for (size_t j = i; j < k; ++j)
-                cols[j] = cols[j - 1] + 1;
+    LaurentMV ans;
+#ifdef REGINA_HAVE_FLINT
+    if (useFlint())
+        ans = minorGcd(flintBackend::Backend(mu, m), m, mu);
+    else
+#endif
+    for (unsigned long extra = 1; ; extra *= 4) {
+        try {
+            ans = minorGcd(NativeBackend(mu, m, extra), m, mu);
+            break;
+        } catch (const detail::MPolyOverflow&) {
+            // The gcd's pseudo-remainders outgrew the exponent fields.
         }
     }
-    LaurentMV ans = fromFlint(gcd, mu);
     ans.normalise();
     return ans;
 }
@@ -448,33 +563,22 @@ bool nextCombination(std::vector<size_t>& c, size_t n) {
     return true;
 }
 
-} // anonymous namespace
-
-LaurentIdealMV CellularData::alexanderElementaryIdeal(size_t k,
-        const GroebnerOptions& options) const {
-    Mat m = alexanderMatrix();
-    size_t mu = alexanderMatrixData().mu;
+/**
+ * The ideal generated by the size x size minors of m (non-negative
+ * exponents), added to a Gröbner basis in batches.
+ */
+template <class Backend>
+LaurentIdealMV minorIdeal(const Backend& B, const Mat& m, size_t mu,
+        size_t size, const GroebnerOptions& options) {
+    using P = typename Backend::P;
+    size_t g = m.size(), r = m[0].size();
     LaurentIdealMV unit(mu, { LaurentMV(LaurentMV::Exponent(mu, 0),
         Integer(1)) });
-
-    // Unit elimination lowers the number of generators and the minor size
-    // together, so E_k is unchanged.
-    eliminateUnits(m);
-    size_t g = m.size();
-    if (k >= g)
-        return unit;
-    size_t size = g - k;
-    size_t r = m[0].size();
-    if (size > r)
-        return LaurentIdealMV(mu);
-    shiftToPolynomials(m, mu);
-
-    Ctx ctx(mu);
-    std::vector<std::vector<Poly>> fm;
+    std::vector<std::vector<P>> fm;
     for (const auto& row : m) {
-        std::vector<Poly> fr;
+        std::vector<P> fr;
         for (const auto& x : row)
-            fr.push_back(toFlint(x, ctx));
+            fr.push_back(B.from(x));
         fm.push_back(std::move(fr));
     }
 
@@ -499,14 +603,14 @@ LaurentIdealMV CellularData::alexanderElementaryIdeal(size_t k,
         for (size_t i = 0; i < size; ++i)
             cols[i] = i;
         do {
-            std::vector<std::vector<Poly>> sub;
+            std::vector<std::vector<P>> sub;
             for (size_t i : rows) {
-                std::vector<Poly> row;
+                std::vector<P> row;
                 for (size_t j : cols)
                     row.push_back(fm[i][j]);
                 sub.push_back(std::move(row));
             }
-            LaurentMV d = fromFlint(determinant(sub, ctx), mu);
+            LaurentMV d = B.to(B.det(sub), mu);
             if (d.isZero() || ideal.contains(d))
                 continue;
             if (d.isUnit())
@@ -523,6 +627,40 @@ LaurentIdealMV CellularData::alexanderElementaryIdeal(size_t k,
     } while (nextCombination(rows, g));
     flush();
     return ideal;
+}
+
+} // anonymous namespace
+
+LaurentIdealMV CellularData::alexanderElementaryIdeal(size_t k,
+        const GroebnerOptions& options) const {
+    Mat m = alexanderMatrix();
+    size_t mu = alexanderMatrixData().mu;
+    LaurentIdealMV unit(mu, { LaurentMV(LaurentMV::Exponent(mu, 0),
+        Integer(1)) });
+
+    // Unit elimination lowers the number of generators and the minor size
+    // together, so E_k is unchanged.
+    eliminateUnits(m);
+    size_t g = m.size();
+    if (k >= g)
+        return unit;
+    size_t size = g - k;
+    size_t r = m[0].size();
+    if (size > r)
+        return LaurentIdealMV(mu);
+    shiftToPolynomials(m, mu);
+
+#ifdef REGINA_HAVE_FLINT
+    if (useFlint())
+        return minorIdeal(flintBackend::Backend(mu, m), m, mu, size, options);
+#endif
+    for (unsigned long extra = 1; ; extra *= 4) {
+        try {
+            return minorIdeal(NativeBackend(mu, m, extra), m, mu, size,
+                options);
+        } catch (const detail::MPolyOverflow&) {
+        }
+    }
 }
 
 } // namespace regina

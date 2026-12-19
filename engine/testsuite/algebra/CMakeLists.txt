@@ -9,6 +9,7 @@ SET ( FILES
   groebner.cpp
   grouppresentation.cpp
   markedabeliangroup.cpp
+  mpolyz.cpp
   )
 
 # Prepend folder name

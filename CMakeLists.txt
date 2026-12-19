@@ -310,13 +310,18 @@ MACRO_LOG_FEATURE(GMP_FOUND
   "http://gmplib.org/"
   TRUE)
 
-FIND_PACKAGE(FLINT)
-INCLUDE_DIRECTORIES(${FLINT_INCLUDE_DIR})
+OPTION(DISABLE_FLINT "Build without FLINT, even if it is installed" OFF)
+IF (NOT DISABLE_FLINT)
+  FIND_PACKAGE(FLINT)
+ENDIF (NOT DISABLE_FLINT)
+IF (FLINT_FOUND)
+  INCLUDE_DIRECTORIES(${FLINT_INCLUDE_DIR})
+ENDIF (FLINT_FOUND)
 MACRO_LOG_FEATURE(FLINT_FOUND
   "FLINT"
-  "Essential: multivariate polynomial arithmetic (Alexander polynomials)"
+  "Optional: FLINT's multivariate polynomials, as an alternative to Regina's own for Alexander polynomials (for comparison)"
   "https://flintlib.org/"
-  TRUE)
+  FALSE)
 
 FIND_PACKAGE(GMPXX)
 INCLUDE_DIRECTORIES(${GMPXX_INCLUDE_DIR})

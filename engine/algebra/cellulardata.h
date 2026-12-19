@@ -2127,7 +2127,10 @@ public:
      *  the usual Alexander polynomial; for a link complement it is the
      *  multivariable Alexander polynomial, in some basis of H_1.
      *
-     *  Uses FLINT for determinants and gcds.
+     *  Determinants and gcds use Regina's own polynomial arithmetic.  If
+     *  Regina was built with FLINT, setting the environment variable
+     *  REGINA_ALEXANDER_BACKEND to "flint" uses FLINT's instead (for
+     *  comparison; the answer is the same).
      *
      *  \exception FailedPrecondition H_1 is finite.
      */
@@ -2149,7 +2152,9 @@ public:
      *  (k-1)-st elementary ideal of the module H_1(X~), since
      *  H_1(X~, p~) = H_1(X~) + Z[t^±1].
      *
-     *  The minors are computed with FLINT, after eliminating unit entries,
+     *  The minors are computed after eliminating unit entries (with
+     *  Regina's own polynomial arithmetic, or FLINT's as for
+     *  alexanderPolynomial()),
      *  and added in batches, skipping those already in the ideal.  The
      *  number of minors grows quickly with the size of the matrix; use
      *  options.maxPairs or options.maxWork to bound each Gröbner basis
