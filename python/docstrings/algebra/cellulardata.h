@@ -188,6 +188,24 @@ Parameter ``images``:
     sizes are wrong, or the images do not define a homomorphism (a
     torsion generator of order d must go to an element killed by d).)doc";
 
+// Docstring regina::python::doc::CellularData::abelianCover_2
+static constexpr const char abelianCover_2[] =
+R"doc(The finite abelian cover given by a homomorphism from H_1 to a finite
+abelian group, with its homology, deck action, projection and
+transfer, as for abelianCover(homology_coordinate_system, ...).
+
+The domain of *phi* must be H_1 of the manifold in coordinates *hcs*,
+that is markedGroup(GroupLocator(1, coVariant, hcs, 0)), which the
+Hurewicz map identifies with the abelianisation of
+groupPresentation(GroupPresLocator(hcs)). Its codomain A must be
+finite. The cover is connected if and only if *phi* is onto; otherwise
+it has one component for each coset of the image. Use
+AbelianCover::representation with coverTriangulation() for the cover
+itself.
+
+@throws InvalidArgument if the domain of *phi* is not that group, its
+codomain is infinite, or as for the other abelianCover().)doc";
+
 // Docstring regina::python::doc::CellularData::alexanderElementaryIdeal
 static constexpr const char alexanderElementaryIdeal[] =
 R"doc(The k-th elementary ideal E_k of the Alexander module presented by
@@ -443,6 +461,41 @@ just a single vertex).
 Returns:
     the Euler characteristic of the corresponding compact triangulated
     3-manifold.)doc";
+
+// Docstring regina::python::doc::CellularData::finiteQuotients
+static constexpr const char finiteQuotients[] =
+R"doc(The homomorphisms from the fundamental group onto a finite group G, up
+to conjugacy in G.
+
+The group G is *type* with parameter *n:* the degree n for the
+dihedral, symmetric and alternating groups, and the order q of the
+field (a prime power) for the linear groups. The search runs over a
+simplified copy of groupPresentation(g), and the answers are pulled
+back to groupPresentation(g) itself; see FiniteQuotient. Two
+homomorphisms that differ by conjugation in G give isomorphic covers,
+and only one of them is listed. Homomorphisms that differ by an outer
+automorphism of G are listed separately.
+
+The running time is roughly c |G|^(k-1), where k is the number of
+generators of the simplified presentation and c the number of
+conjugacy classes of G, so this is meant for small groups and few
+generators. G must have at most 50000 elements.
+
+Parameter ``g``:
+    a locator of the whole manifold in STD_coord, DUAL_coord or
+    MIX_coord.
+
+Parameter ``type``:
+    the family of G.
+
+Parameter ``n``:
+    the degree, or the order of the field.
+
+Returns:
+    one FiniteQuotient for each conjugacy class of homomorphisms onto
+    G. @throws InvalidArgument if *g* describes no such presentation,
+    *n* is out of range or not a prime power where one is needed, or G
+    is too large.)doc";
 
 // Docstring regina::python::doc::CellularData::groupPresentation
 static constexpr const char groupPresentation[] =
@@ -1018,6 +1071,36 @@ Parameter ``useFacet``:
 
 }; // struct Corner
 
+struct FiniteQuotient {
+
+// Docstring regina::python::doc::CellularData::FiniteQuotient::__class
+static constexpr const char __class[] =
+R"doc(A homomorphism from the fundamental group onto a finite group G, as
+found by finiteQuotients(). Both representations are of the
+presentation that finiteQuotients() was given, in the form that
+coverHomology() and coverTriangulation() take, so each gives a
+connected cover.)doc";
+
+// Docstring regina::python::doc::CellularData::FiniteQuotient::group
+static constexpr const char group[] = R"doc(The name of G, such as "PSL(2,7)". */)doc";
+
+// Docstring regina::python::doc::CellularData::FiniteQuotient::order
+static constexpr const char order[] = R"doc(The order of G. */)doc";
+
+// Docstring regina::python::doc::CellularData::FiniteQuotient::regularRepresentation
+static constexpr const char regularRepresentation[] =
+R"doc(The homomorphism followed by the action of G on itself by right
+multiplication: the regular cover, with deck group G and the kernel as
+its fundamental group. Its degree is the order of G.)doc";
+
+// Docstring regina::python::doc::CellularData::FiniteQuotient::representation
+static constexpr const char representation[] =
+R"doc(The homomorphism followed by the natural action of G (see
+finite_group_type). The cover has the stabiliser of a point as its
+fundamental group.)doc";
+
+}; // struct FiniteQuotient
+
 struct FormLocator {
 
 // Docstring regina::python::doc::CellularData::FormLocator::__class
@@ -1408,6 +1491,38 @@ complexes built at construction leave this empty; it is used only by
 the internal wordled DUAL_coord complexes behind liftedBoundary().)doc";
 
 }; // struct coverFacetData
+
+struct finite_group_type {
+
+// Docstring regina::python::doc::CellularData::finite_group_type::GL2_group
+static constexpr const char GL2_group[] = R"doc(GL(2, q), acting on the q^2 - 1 non-zero vectors of F_q^2. */)doc";
+
+// Docstring regina::python::doc::CellularData::finite_group_type::PGL2_group
+static constexpr const char PGL2_group[] = R"doc(PGL(2, q), acting on the q + 1 points of the projective line over F_q.)doc";
+
+// Docstring regina::python::doc::CellularData::finite_group_type::PSL2_group
+static constexpr const char PSL2_group[] = R"doc(PSL(2, q), acting on the q + 1 points of the projective line over F_q.)doc";
+
+// Docstring regina::python::doc::CellularData::finite_group_type::SL2_group
+static constexpr const char SL2_group[] = R"doc(SL(2, q), acting on the q^2 - 1 non-zero vectors of F_q^2. */)doc";
+
+// Docstring regina::python::doc::CellularData::finite_group_type::__class
+static constexpr const char __class[] =
+R"doc(The finite groups that finiteQuotients() looks for, each with the
+permutation action that it uses (its natural action).)doc";
+
+// Docstring regina::python::doc::CellularData::finite_group_type::alternating_group
+static constexpr const char alternating_group[] = R"doc(The alternating group A_n, acting on n points (n >= 3). */)doc";
+
+// Docstring regina::python::doc::CellularData::finite_group_type::dihedral_group
+static constexpr const char dihedral_group[] =
+R"doc(The dihedral group of order 2n, acting on the n vertices of an n-gon
+(n >= 3).)doc";
+
+// Docstring regina::python::doc::CellularData::finite_group_type::symmetric_group
+static constexpr const char symmetric_group[] = R"doc(The symmetric group S_n, acting on n points (n >= 2). */)doc";
+
+}; // struct finite_group_type
 
 struct form_type {
 

@@ -39,3 +39,8 @@ S2 x S1: 4  on H_1: ['[[ 1 ]]', '[[ -1 ]]', '[[ 1 ]]', '[[ -1 ]]']
 Dimensions: 3 4
 Universal cover of L(8,3): 16 tetrahedra, sphere: True
 3-fold covers of the figure eight: [(6, True, 'Z + 2 Z_4')]
+<regina.CellularData.FiniteQuotient: onto PSL(2,5)> 60 natural cover H_1: Z_4  regular cover H_1: Z_2
+<regina.CellularData.FiniteQuotient: onto PSL(2,5)> 60 natural cover H_1: Z_4  regular cover H_1: Z_2
+Onto D5 from the figure eight: 2
+Onto S3 from the figure eight: 0
+L(8,3) 4-fold cover H_1: Z_2  triangulation H_1: Z_2

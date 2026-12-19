@@ -955,6 +955,56 @@ public:
    std::vector<std::vector<unsigned long>> representation;
  };
 
+ /**
+  * The finite groups that finiteQuotients() looks for, each with the
+  * permutation action that it uses (its natural action).
+  */
+ enum finite_group_type {
+   /** The dihedral group of order 2n, acting on the n vertices of an
+    *  n-gon (n >= 3). */
+   dihedral_group,
+   /** The symmetric group S_n, acting on n points (n >= 2). */
+   symmetric_group,
+   /** The alternating group A_n, acting on n points (n >= 3). */
+   alternating_group,
+   /** PSL(2, q), acting on the q + 1 points of the projective line
+    *  over F_q. */
+   PSL2_group,
+   /** SL(2, q), acting on the q^2 - 1 non-zero vectors of F_q^2. */
+   SL2_group,
+   /** PGL(2, q), acting on the q + 1 points of the projective line
+    *  over F_q. */
+   PGL2_group,
+   /** GL(2, q), acting on the q^2 - 1 non-zero vectors of F_q^2. */
+   GL2_group
+ };
+
+ /**
+  * A homomorphism from the fundamental group onto a finite group G, as
+  * found by finiteQuotients().  Both representations are of the
+  * presentation that finiteQuotients() was given, in the form that
+  * coverHomology() and coverTriangulation() take, so each gives a
+  * connected cover.
+  */
+ struct FiniteQuotient {
+   /** The name of G, such as "PSL(2,7)". */
+   std::string group;
+   /** The order of G. */
+   unsigned long order;
+   /**
+    * The homomorphism followed by the natural action of G (see
+    * finite_group_type).  The cover has the stabiliser of a point as its
+    * fundamental group.
+    */
+   std::vector<std::vector<unsigned long>> representation;
+   /**
+    * The homomorphism followed by the action of G on itself by right
+    * multiplication: the regular cover, with deck group G and the kernel
+    * as its fundamental group.  Its degree is the order of G.
+    */
+   std::vector<std::vector<unsigned long>> regularRepresentation;
+ };
+
 private:
     /**
      * Stored pointer to a valid triangulation. All routines use either tri4 
@@ -1973,6 +2023,59 @@ public:
     requires (dim == 3 || dim == 4)
     Triangulation<dim> coverTriangulation(const GroupPresLocator& g,
         const std::vector<std::vector<unsigned long>>& rep) const;
+
+    /**
+     *  The finite abelian cover given by a homomorphism from H_1 to a
+     *  finite abelian group, with its homology, deck action, projection
+     *  and transfer, as for abelianCover(homology_coordinate_system,
+     *  ...).
+     *
+     *  The domain of \a phi must be H_1 of the manifold in coordinates
+     *  \a hcs, that is markedGroup(GroupLocator(1, coVariant, hcs, 0)),
+     *  which the Hurewicz map identifies with the abelianisation of
+     *  groupPresentation(GroupPresLocator(hcs)).  Its codomain A must be
+     *  finite.  The cover is connected if and only if \a phi is onto;
+     *  otherwise it has one component for each coset of the image.  Use
+     *  AbelianCover::representation with coverTriangulation() for the
+     *  cover itself.
+     *
+     *  @throws InvalidArgument if the domain of \a phi is not that
+     *   group, its codomain is infinite, or as for the other
+     *   abelianCover().
+     */
+    AbelianCover abelianCover(homology_coordinate_system hcs,
+        const HomMarkedAbelianGroup& phi) const;
+
+    /**
+     *  The homomorphisms from the fundamental group onto a finite group
+     *  G, up to conjugacy in G.
+     *
+     *  The group G is \a type with parameter \a n: the degree n for the
+     *  dihedral, symmetric and alternating groups, and the order q of the
+     *  field (a prime power) for the linear groups.  The search runs over
+     *  a simplified copy of groupPresentation(g), and the answers are
+     *  pulled back to groupPresentation(g) itself; see FiniteQuotient.
+     *  Two homomorphisms that differ by conjugation in G give isomorphic
+     *  covers, and only one of them is listed.  Homomorphisms that differ
+     *  by an outer automorphism of G are listed separately.
+     *
+     *  The running time is roughly c |G|^(k-1), where k is the number of
+     *  generators of the simplified presentation and c the number of
+     *  conjugacy classes of G, so this is meant for small groups and
+     *  few generators.  G must have at most 50000 elements.
+     *
+     *  @param g a locator of the whole manifold in STD_coord, DUAL_coord
+     *   or MIX_coord.
+     *  @param type the family of G.
+     *  @param n the degree, or the order of the field.
+     *  @return one FiniteQuotient for each conjugacy class of
+     *   homomorphisms onto G.
+     *  @throws InvalidArgument if \a g describes no such presentation,
+     *   \a n is out of range or not a prime power where one is needed,
+     *   or G is too large.
+     */
+    std::vector<FiniteQuotient> finiteQuotients(const GroupPresLocator& g,
+        finite_group_type type, unsigned long n) const;
 
     /**
      *  Describes the homomorphisms between the presentations given by

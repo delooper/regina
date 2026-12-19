@@ -1662,3 +1662,165 @@ TEST(CellularDataPi1Test, coverTriangulationSpecialCases) {
             regina::InvalidArgument);
     }
 }
+
+// ----------------------------------------------------------------------
+// Covers from homomorphisms onto finite groups
+// ----------------------------------------------------------------------
+
+namespace {
+    using FG = CellularData::finite_group_type;
+
+    // Counts the classes, and checks that each representation is a
+    // transitive homomorphism whose covers are connected and agree with
+    // coverHomology().  Returns H_1 of each natural-action cover.
+    template <int n>
+    std::vector<std::string> checkQuotients(const Triangulation<n>& tri,
+            FG type, unsigned long param, size_t expectCount,
+            unsigned long expectOrder) {
+        CellularData cd(tri);
+        std::vector<std::string> h1s;
+        for (Hcs h : wholeSystems) {
+            SCOPED_TRACE(hcsName(h));
+            PresLocator g(h);
+            auto qs = cd.finiteQuotients(g, type, param);
+            EXPECT_EQ(qs.size(), expectCount);
+            std::vector<std::string> mine;
+            for (const auto& q : qs) {
+                EXPECT_EQ(q.order, expectOrder);
+                EXPECT_EQ(q.regularRepresentation.size(),
+                    cd.groupPresentation(g)->countGenerators());
+                for (const auto* rep : { &q.representation,
+                        &q.regularRepresentation }) {
+                    // Dense Smith normal forms make the larger regular
+                    // covers slow, so check those in DUAL_coord only.
+                    if (rep == &q.regularRepresentation &&
+                            (expectOrder > 60 || h != CellularData::DUAL_coord))
+                        continue;
+                    Triangulation<n> t =
+                        cd.template coverTriangulation<n>(g, *rep);
+                    EXPECT_TRUE(t.isConnected());
+                    EXPECT_EQ(t.size(), tri.size() * (*rep)[0].size());
+                    EXPECT_EQ(t.template homology<1>(),
+                        cd.coverHomology(g, *rep)[1]);
+                }
+                if (q.regularRepresentation.front().size() != expectOrder)
+                    ADD_FAILURE() << "regular cover has the wrong degree";
+                mine.push_back(cd.coverHomology(g, q.representation)[1]
+                    .str());
+            }
+            std::sort(mine.begin(), mine.end());
+            if (h == CellularData::STD_coord)
+                h1s = mine;
+            else
+                EXPECT_EQ(mine, h1s);
+        }
+        return h1s;
+    }
+}
+
+TEST(CellularDataPi1Test, finiteQuotients) {
+    // Figure eight knot: determinant 5, so two classes onto D5 (they
+    // differ by an outer automorphism) and none onto S3 = D3.
+    checkQuotients(Example<3>::figureEight(), CellularData::dihedral_group,
+        5, 2, 10);
+    checkQuotients(Example<3>::figureEight(), CellularData::dihedral_group,
+        3, 0, 6);
+    // Trefoil: one 3-colouring class onto S3.
+    checkQuotients(Example<3>::trefoil(), CellularData::symmetric_group,
+        3, 1, 6);
+    // Poincare sphere: pi_1 = SL(2,5), the binary icosahedral group.
+    // Onto A5 = PSL(2,5) in two classes (Out(A5) = Z2).  The point
+    // stabilisers of A5 on 5 points and of PSL(2,5) on 6 points pull back
+    // to SL(2,3) (H_1 = Z3) and the binary dihedral group of order 20
+    // (H_1 = Z4).
+    {
+        Triangulation<3> p = Example<3>::poincare();
+        auto a5 = checkQuotients(p, CellularData::alternating_group, 5, 2,
+            60);
+        EXPECT_EQ(a5, std::vector<std::string>(2, "Z_3"));
+        auto psl = checkQuotients(p, CellularData::PSL2_group, 5, 2, 60);
+        EXPECT_EQ(psl, std::vector<std::string>(2, "Z_4"));
+        // Onto SL(2,5) itself: the automorphisms, two classes.  Its
+        // stabiliser of a non-zero vector is Z5, so the 24-fold cover is
+        // a lens space.
+        auto sl = checkQuotients(p, CellularData::SL2_group, 5, 2, 120);
+        EXPECT_EQ(sl, std::vector<std::string>(2, "Z_5"));
+        // The regular cover for A5 is SO(3) = RP^3, and for SL(2,5) S^3.
+        CellularData cd(p);
+        PresLocator g(CellularData::DUAL_coord);
+        auto q = cd.finiteQuotients(g, CellularData::alternating_group, 5);
+        ASSERT_FALSE(q.empty());
+        EXPECT_EQ(cd.coverHomology(g, q[0].regularRepresentation)[1],
+            AbelianGroup(0, { 2 }));
+        q = cd.finiteQuotients(g, CellularData::SL2_group, 5);
+        ASSERT_FALSE(q.empty());
+        EXPECT_TRUE(cd.coverTriangulation<3>(g, q[0].regularRepresentation)
+            .isSphere());
+        // Nothing onto S5 or PGL(2,5) (both have A5 of index 2, and pi_1
+        // is perfect).
+        EXPECT_TRUE(cd.finiteQuotients(g, CellularData::symmetric_group,
+            5).empty());
+        EXPECT_TRUE(cd.finiteQuotients(g, CellularData::PGL2_group,
+            5).empty());
+    }
+    // Field arithmetic over F_4 and F_9: PSL(2,4) = A5 and PSL(2,9) = A6
+    // have the right orders, and the Poincare sphere maps onto
+    // PSL(2,4) = A5 (twice).
+    {
+        CellularData cd(Example<3>::poincare());
+        PresLocator g(CellularData::DUAL_coord);
+        auto q = cd.finiteQuotients(g, CellularData::PSL2_group, 4);
+        EXPECT_EQ(q.size(), 2);
+        for (const auto& x : q)
+            EXPECT_EQ(x.order, 60);
+        CellularData rp3(Example<3>::lens(2, 1));
+        EXPECT_TRUE(rp3.finiteQuotients(PresLocator(CellularData::DUAL_coord),
+            CellularData::PSL2_group, 9).empty());
+    }
+    // A 4-manifold: RP4 has no non-abelian quotients, and L(3,1) x I has
+    // none onto S3.
+    checkQuotients(Example<4>::rp4(), CellularData::dihedral_group, 3, 0, 6);
+    // Bad requests.
+    CellularData cd(Example<3>::figureEight());
+    PresLocator g(CellularData::DUAL_coord);
+    EXPECT_THROW(cd.finiteQuotients(g, CellularData::PSL2_group, 6),
+        regina::InvalidArgument);
+    EXPECT_THROW(cd.finiteQuotients(g, CellularData::dihedral_group, 2),
+        regina::InvalidArgument);
+    EXPECT_THROW(cd.finiteQuotients(g, CellularData::GL2_group, 17),
+        regina::InvalidArgument);
+    EXPECT_THROW(cd.finiteQuotients(PresLocator(CellularData::STD_BDRY_coord),
+        CellularData::symmetric_group, 3), regina::InvalidArgument);
+}
+
+TEST(CellularDataPi1Test, abelianCoverFromHomomorphism) {
+    // L(8,3): H_1 = Z8 onto Z4 and onto Z8, given as maps of marked groups.
+    CellularData cd(Example<3>::lens(8, 3));
+    for (Hcs h : wholeSystems) {
+        SCOPED_TRACE(hcsName(h));
+        const MarkedAbelianGroup* h1 = cd.markedGroup(
+            CellularData::GroupLocator(1, CellularData::coVariant, h, 0));
+        ASSERT_EQ(h1->snfRank(), 1);
+        for (unsigned long m : { 4, 8 }) {
+            MarkedAbelianGroup A(1, m);
+            // A chain map: project each chain to the cycles, read off its
+            // SNF coordinate, and send it there.
+            regina::MatrixInt mat(A.ccRank(), h1->ccRank());
+            for (size_t c = 0; c < h1->ccRank(); ++c)
+                mat(0, c) = h1->snfRep(h1->cycleProjection(c))[0];
+            HomMarkedAbelianGroup phi(*h1, A, mat);
+            auto c1 = cd.abelianCover(h, phi);
+            auto c2 = cd.abelianCover(h, { m }, { { 1 } });
+            EXPECT_EQ(c1.representation, c2.representation);
+            EXPECT_EQ(c1.components, 1);
+            Triangulation<3> t = cd.coverTriangulation<3>(PresLocator(h),
+                c1.representation);
+            EXPECT_EQ(t.homology<1>(), m == 8 ? AbelianGroup() :
+                AbelianGroup(0, { 2 }));
+        }
+        // The codomain must be finite, and the domain H_1.
+        EXPECT_THROW(cd.abelianCover(h, HomMarkedAbelianGroup(*h1,
+            MarkedAbelianGroup(1, 0), regina::MatrixInt(1, h1->ccRank()))),
+            regina::InvalidArgument);
+    }
+}

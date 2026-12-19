@@ -10,6 +10,7 @@ SET ( FILES
   cellulardata.cup.cpp
   cellulardata.init.bdry.cpp
   cellulardata.init.cover.cpp
+  cellulardata.quotients.cpp
   cellulardata.spin.cpp
   cellulardata.alexmv.cpp
   cellulardata.init.cc.cpp

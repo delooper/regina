@@ -98,8 +98,20 @@ void addCellularData(pybind11::module_& m) {
         .def("liftedBoundary", &CD::liftedBoundary, rdoc::liftedBoundary)
         .def("coverBoundaryMap", &CD::coverBoundaryMap,
             rdoc::coverBoundaryMap)
-        .def("abelianCover", &CD::abelianCover, rdoc::abelianCover)
+        .def("abelianCover", overload_cast<CD::homology_coordinate_system,
+            const std::vector<unsigned long>&,
+            const std::vector<std::vector<long>>&>(&CD::abelianCover,
+            pybind11::const_), pybind11::arg("hcs"),
+            pybind11::arg("invariants"), pybind11::arg("images"),
+            rdoc::abelianCover)
         .def("dimension", &CD::dimension, rdoc::dimension)
+        .def("abelianCover", overload_cast<CD::homology_coordinate_system,
+            const regina::HomMarkedAbelianGroup&>(&CD::abelianCover,
+            pybind11::const_), pybind11::arg("hcs"), pybind11::arg("phi"),
+            rdoc::abelianCover_2)
+        .def("finiteQuotients", &CD::finiteQuotients, pybind11::arg("g"),
+            pybind11::arg("type"), pybind11::arg("n"),
+            rdoc::finiteQuotients)
         .def("coverTriangulation", [](const CD& cd,
                 const CD::GroupPresLocator& g,
                 const std::vector<std::vector<unsigned long>>& rep) {
@@ -410,6 +422,40 @@ void addCellularData(pybind11::module_& m) {
             &CD::AbelianCover::representation, rdoc::representation)
     ;
     regina::python::add_eq_operators(ac);
+
+    RDOC_SCOPE_SWITCH(CellularData::FiniteQuotient)
+
+    auto fq = pybind11::class_<CD::FiniteQuotient>(c, "FiniteQuotient",
+            rdoc::__class)
+        .def_readonly("group", &CD::FiniteQuotient::group, rdoc::group)
+        .def_readonly("order", &CD::FiniteQuotient::order, rdoc::order)
+        .def_readonly("representation", &CD::FiniteQuotient::representation,
+            rdoc::representation)
+        .def_readonly("regularRepresentation",
+            &CD::FiniteQuotient::regularRepresentation,
+            rdoc::regularRepresentation)
+        .def("__repr__", [](const CD::FiniteQuotient& q) {
+            return "<regina.CellularData.FiniteQuotient: onto " + q.group +
+                ">";
+        })
+    ;
+    regina::python::add_eq_operators(fq);
+
+    RDOC_SCOPE_SWITCH(CellularData::finite_group_type)
+
+    pybind11::enum_<CD::finite_group_type>(c, "finite_group_type",
+            rdoc::__class)
+        .value("dihedral_group", CD::dihedral_group, rdoc::dihedral_group)
+        .value("symmetric_group", CD::symmetric_group,
+            rdoc::symmetric_group)
+        .value("alternating_group", CD::alternating_group,
+            rdoc::alternating_group)
+        .value("PSL2_group", CD::PSL2_group, rdoc::PSL2_group)
+        .value("SL2_group", CD::SL2_group, rdoc::SL2_group)
+        .value("PGL2_group", CD::PGL2_group, rdoc::PGL2_group)
+        .value("GL2_group", CD::GL2_group, rdoc::GL2_group)
+        .export_values()
+    ;
 
     RDOC_SCOPE_END
 }

@@ -171,3 +171,28 @@ for rep in product(s3, repeat=p.countGenerators()):
             found.add((t.size(), t.isConnected(), t.homology().str()))
 
 print('3-fold covers of the figure eight:', sorted(found))
+
+# Homomorphisms onto finite groups.
+poincare = CellularData(Example3.poincare())
+for q in poincare.finiteQuotients(dual, CD.PSL2_group, 5):
+    print(q, q.order, 'natural cover H_1:',
+        poincare.coverHomology(dual, q.representation)[1],
+        ' regular cover H_1:',
+        poincare.coverHomology(dual, q.regularRepresentation)[1])
+
+print('Onto D5 from the figure eight:',
+    len(fig8.finiteQuotients(dual, CD.dihedral_group, 5)))
+print('Onto S3 from the figure eight:',
+    len(fig8.finiteQuotients(dual, CD.symmetric_group, 3)))
+
+# An abelian cover from a map of marked groups: H_1(L(8,3)) = Z8 onto Z4.
+h1 = lens.markedGroup(CD.GroupLocator(1, CD.coVariant, CD.STD_coord, 0))
+z4 = MarkedAbelianGroup(1, 4)
+m = MatrixInt(1, h1.ccRank())
+for c in range(h1.ccRank()):
+    m.set(0, c, h1.snfRep(h1.cycleProjection(c))[0])
+
+ac = lens.abelianCover(CD.STD_coord, HomMarkedAbelianGroup(h1, z4, m))
+print('L(8,3) 4-fold cover H_1:', ac.homology[1].unmarked(),
+    ' triangulation H_1:', lens.coverTriangulation(
+    CD.GroupPresLocator(CD.STD_coord), ac.representation).homology())

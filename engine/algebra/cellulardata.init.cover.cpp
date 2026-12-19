@@ -705,6 +705,34 @@ CellularData::AbelianCover CellularData::abelianCover(
     return ans;
 }
 
+CellularData::AbelianCover CellularData::abelianCover(
+        homology_coordinate_system hcs,
+        const HomMarkedAbelianGroup& phi) const {
+    const MarkedAbelianGroup* h1 = markedGroup(GroupLocator(1, coVariant,
+        hcs, 0));
+    if (! h1 || ! (phi.domain() == *h1))
+        throw InvalidArgument("abelianCover(): the domain of the "
+            "homomorphism must be markedGroup(GroupLocator(1, coVariant, "
+            "hcs, 0))");
+    const MarkedAbelianGroup& A = phi.codomain();
+    if (A.rank() != 0)
+        throw InvalidArgument("abelianCover(): the codomain of the "
+            "homomorphism must be finite");
+    std::vector<unsigned long> invariants;
+    for (size_t i = 0; i < A.countInvariantFactors(); ++i)
+        invariants.push_back(A.invariantFactor(i).safeValue<unsigned long>());
+    // reducedMatrix() works in SNF coordinates: torsion first, then free,
+    // as the images of abelianCover(hcs, invariants, images) are.
+    const MatrixInt& m = phi.reducedMatrix();
+    std::vector<std::vector<long>> images(h1->snfRank(),
+        std::vector<long>(invariants.size()));
+    for (size_t j = 0; j < images.size(); ++j)
+        for (size_t i = 0; i < invariants.size(); ++i)
+            images[j][i] = (m(i, j) % Integer(invariants[i]))
+                .safeValue<long>();
+    return abelianCover(hcs, invariants, images);
+}
+
 template <int dim>
 requires (dim == 3 || dim == 4)
 Triangulation<dim> CellularData::coverTriangulation(const GroupPresLocator& g,
