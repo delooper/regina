@@ -41,13 +41,14 @@
 #include <memory>
 #include <QString>
 
+struct CellularJob;
 class GroupWidget;
 class QLabel;
 class QPushButton;
+class QTimer;
 class QWidget;
 
 namespace regina {
-    class CellularData;
     class Packet;
 };
 
@@ -121,10 +122,10 @@ class Tri4HomologyFundUI : public QObject, public PacketViewerTab {
  * A page for viewing detailed cellular information about a 4-manifold,
  * in the spirit of the 3-manifold Cellular Info page.
  *
- * Cheap rows are always filled in.  The rest (forms, boundary maps,
- * cup length, the cohomology ring and comments) are computed when the
- * page refreshes for small triangulations, and otherwise when the user
- * presses Compute.
+ * Rows that Regina's own triangulation code answers quickly are filled
+ * in at once.  The rest are computed one at a time by a background
+ * thread, which works on its own copy of the triangulation; each row is
+ * filled in as soon as it is ready, with progress shown in the tab.
  */
 class Tri4CellularInfoUI : public QObject, public PacketViewerTab {
     private:
@@ -134,9 +135,9 @@ class Tri4CellularInfoUI : public QObject, public PacketViewerTab {
         regina::PacketOf<regina::Triangulation<4>>* tri;
 
         /**
-         * The cellular data for the current triangulation, if built.
+         * The background computation for the current triangulation.
          */
-        std::unique_ptr<regina::CellularData> data;
+        std::shared_ptr<CellularJob> job;
 
         /**
          * Internal components
@@ -148,8 +149,8 @@ class Tri4CellularInfoUI : public QObject, public PacketViewerTab {
         QLabel* Homology;
         QLabel* BdryHomology;
         QLabel* Spin;
-        QLabel* Deferred;        // shown while the slow rows wait
-        QPushButton* btnCompute;
+        QLabel* Progress;
+        QPushButton* btnCancel;
         QLabel* BdryMap1;
         QLabel* BdryMap2;
         QLabel* IntForm;
@@ -159,6 +160,7 @@ class Tri4CellularInfoUI : public QObject, public PacketViewerTab {
         QLabel* CohomologyRing;
         QPushButton* btnRingTeX;
         QLabel* Comments;
+        QTimer* poll;
         QString ringTeX;
 
     public:
@@ -178,14 +180,29 @@ class Tri4CellularInfoUI : public QObject, public PacketViewerTab {
 
     private:
         /**
-         * Fill in the rows that are slow for large triangulations.
+         * The label for each row that the background job fills in.
          */
-        void computeSlow();
+        QLabel* rowLabel(int row);
 
         /**
-         * Show a message in every slow row.
+         * Start the background job, abandoning any job already running.
          */
-        void setSlowRows(const QString& msg);
+        void startJob();
+
+        /**
+         * Abandon the running job, if any.
+         */
+        void stopJob();
+
+        /**
+         * Show the rows that the background job has finished.
+         */
+        void collect();
+
+        /**
+         * Cancel the running job, or restart a cancelled one.
+         */
+        void cancelOrRestart();
 
         /**
          * Copy the TeX form of the cohomology ring to the clipboard.

@@ -42,6 +42,7 @@
 #include "columnlayout.h"
 #include "gaprunner.h"
 #include "groupwidget.h"
+#include "cellularjob.h"
 #include "tri3algebra.h"
 #include "reginaprefset.h"
 #include "reginasupport.h"
@@ -64,6 +65,7 @@
 #include <QPushButton>
 #include <QScrollArea>
 #include <QStyle>
+#include <QTimer>
 #include <QTreeWidgetItem>
 #include <QTextDocument>
 #include <QValidator>
@@ -523,30 +525,48 @@ bool Tri3TuraevViroUI::calculateInvariant(unsigned long r, bool parity) {
 /** These routines puts up the interface for the detailed cellular information
         and it is a submenu of the Algebra menu. **/
 
-// Triangulations up to this size get their cohomology ring computed as
-// soon as the tab is shown; larger ones wait for the Compute button.
-static constexpr size_t autoRingSize = 25;
+namespace {
+    // Runs in a background thread, on its own copy of the triangulation.
+    void runRingJob(std::shared_ptr<CellularJob> job,
+            regina::Triangulation<3> tri) {
+        QString text;
+        try {
+            regina::CellularData cd(tri);
+            if (job->cancel)
+                return job->finish();
+            const regina::CohomologyRingPresentation* ring =
+                cd.cohomologyRing();
+            if (ring) {
+                {
+                    std::scoped_lock lock(job->mutex);
+                    job->ringTeX = QString::fromStdString(ring->tex());
+                }
+                text = QString("<qt>%1</qt>").arg(
+                    QString::fromStdString(ring->html()));
+            } else
+                text = QObject::tr("Could not be computed.");
+        } catch (const std::exception&) {
+            text = QObject::tr("Could not be computed.");
+        }
+        job->post(0, text);
+        job->finish();
+    }
+}
 
 void Tri3CellularInfoUI::refresh() {
+    stopJob();
     ringTeX.clear();
     btnRingTeX->setEnabled(false);
-    if (! tri->isValid()) {
+    btnRing->setEnabled(false);
+    btnRing->setText(QObject::tr("Cancel"));
+    if (! tri->isValid())
         CohomologyRing->setText(QObject::tr("Invalid Triangulation"));
-        btnRing->setEnabled(false);
-    } else if (tri->isEmpty()) {
+    else if (tri->isEmpty())
         CohomologyRing->setText(QObject::tr("Triangulation is empty."));
-        btnRing->setEnabled(false);
-    } else if (! tri->isConnected()) {
+    else if (! tri->isConnected())
         CohomologyRing->setText(QObject::tr("Triangulation is disconnected."));
-        btnRing->setEnabled(false);
-    } else if (tri->size() <= autoRingSize) {
-        btnRing->setEnabled(false);
-        computeRing();
-    } else {
-        CohomologyRing->setText(QObject::tr("<qt><i>Not computed (this "
-            "can be slow for large triangulations).</i></qt>"));
-        btnRing->setEnabled(true);
-    }
+    else
+        startJob();
 
     if (tri->isValid()) {
         bool unicode = ReginaPrefSet::global().displayUnicode;
@@ -824,8 +844,8 @@ Tri3CellularInfoUI::Tri3CellularInfoUI(
     CohomologyRing->setWordWrap(true);
     CohomologyRing->setTextInteractionFlags(Qt::TextSelectableByMouse);
     ringLayout->addWidget(CohomologyRing, 1);
-    btnRing = new QPushButton(QObject::tr("Compute"), ringBox);
-    btnRing->setToolTip(QObject::tr("Compute the cohomology ring"));
+    btnRing = new QPushButton(QObject::tr("Cancel"), ringBox);
+    btnRing->setToolTip(QObject::tr("Stop computing the cohomology ring"));
     ringLayout->addWidget(btnRing);
     btnRingTeX = new QPushButton(QObject::tr("Copy TeX"), ringBox);
     btnRingTeX->setToolTip(QObject::tr(
@@ -848,12 +868,18 @@ Tri3CellularInfoUI::Tri3CellularInfoUI(
                 "The generators lift a basis of the indecomposable "
                 "classes, so the presentation is unique only up to a "
                 "change of basis.  Use <i>Copy TeX</i> to copy it for "
-                "typesetting.</qt>");
+                "typesetting.<p>"
+                "The ring is computed in the background, so you can keep "
+                "using Regina meanwhile; <i>Cancel</i> abandons the "
+                "computation.</qt>");
     label->setWhatsThis(msg);
     CohomologyRing->setWhatsThis(msg);
 
+    poll = new QTimer(this);
+    poll->setInterval(100);
+    connect(poll, &QTimer::timeout, this, &Tri3CellularInfoUI::collect);
     connect(btnRing, &QPushButton::clicked,
-        this, &Tri3CellularInfoUI::computeRing);
+        this, &Tri3CellularInfoUI::cancelOrRestart);
     connect(btnRingTeX, &QPushButton::clicked,
         this, &Tri3CellularInfoUI::copyRingTeX);
 
@@ -872,28 +898,69 @@ QWidget* Tri3CellularInfoUI::getInterface() {
     return ui;
 }
 
-void Tri3CellularInfoUI::computeRing() {
-    btnRing->setEnabled(false);
+Tri3CellularInfoUI::~Tri3CellularInfoUI() {
+    stopJob();
+}
+
+void Tri3CellularInfoUI::stopJob() {
+    if (job) {
+        job->cancel = true;
+        job.reset();
+    }
+    poll->stop();
+}
+
+void Tri3CellularInfoUI::startJob() {
+    stopJob();
     ringTeX.clear();
     btnRingTeX->setEnabled(false);
+    CohomologyRing->setText(QObject::tr(
+        "<qt><i>Computing in the background&hellip;</i></qt>"));
+    btnRing->setText(QObject::tr("Cancel"));
+    btnRing->setToolTip(QObject::tr("Stop computing the cohomology ring"));
+    btnRing->setEnabled(true);
 
-    const regina::CohomologyRingPresentation* ring = nullptr;
-    std::optional<regina::CellularData> cd;
-    try {
-        cd.emplace(*tri);
-        ring = cd->cohomologyRing();
-    } catch (const regina::ReginaException&) {
-        ring = nullptr;
-    }
+    job = std::make_shared<CellularJob>();
+    job->total = 1;
+    // The worker gets its own copy of the triangulation, so later edits
+    // to the packet cannot affect it.
+    std::thread(runRingJob, job, regina::Triangulation<3>(*tri)).detach();
+    poll->start();
+}
 
-    if (! ring) {
-        CohomologyRing->setText(QObject::tr("Could not be computed."));
+void Tri3CellularInfoUI::collect() {
+    if (! job) {
+        poll->stop();
         return;
     }
-    CohomologyRing->setText(QString("<qt>%1</qt>").arg(
-        QString::fromStdString(ring->html())));
-    ringTeX = QString::fromStdString(ring->tex());
-    btnRingTeX->setEnabled(true);
+    for (const auto& [r, text] : job->take())
+        CohomologyRing->setText(text);
+    bool finished;
+    {
+        std::scoped_lock lock(job->mutex);
+        finished = job->finished;
+        if (! job->ringTeX.isEmpty())
+            ringTeX = job->ringTeX;
+    }
+    if (finished) {
+        poll->stop();
+        job.reset();
+        btnRing->setEnabled(false);
+        btnRingTeX->setEnabled(! ringTeX.isEmpty());
+    }
+}
+
+void Tri3CellularInfoUI::cancelOrRestart() {
+    if (job) {
+        collect();
+        if (! job)
+            return;
+        stopJob();
+        CohomologyRing->setText(QObject::tr("<qt><i>Cancelled</i></qt>"));
+        btnRing->setText(QObject::tr("Restart"));
+        btnRing->setToolTip(QObject::tr("Compute the cohomology ring again"));
+    } else
+        startJob();
 }
 
 void Tri3CellularInfoUI::copyRingTeX() {

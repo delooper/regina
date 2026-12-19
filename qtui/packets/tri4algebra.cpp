@@ -43,9 +43,12 @@
 // UI includes:
 #include "columnlayout.h"
 #include "groupwidget.h"
+#include "cellularjob.h"
 #include "tri4algebra.h"
 #include "reginaprefset.h"
 
+#include <optional>
+#include <thread>
 #include <QApplication>
 #include <QClipboard>
 #include <QHBoxLayout>
@@ -53,6 +56,7 @@
 #include <QLayout>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QTimer>
 
 using regina::Packet;
 using regina::Triangulation;
@@ -254,24 +258,13 @@ void Tri4HomologyFundUI::updatePreferences() {
 namespace {
     using CD = regina::CellularData;
 
-    // Triangulations up to this size get every row computed when the tab
-    // is shown; larger ones wait for the Compute button.
-    constexpr size_t autoSlowSize = 12;
-
     CD::GroupLocator homLoc(unsigned long dim,
             CD::homology_coordinate_system hcs, unsigned long cof = 0) {
         return CD::GroupLocator(dim, CD::coVariant, hcs, cof);
     }
 
-    QString groupText(const regina::AbelianGroup& g) {
-        return QString::fromStdString(
-            ReginaPrefSet::global().displayUnicode ? g.utf8() : g.str());
-    }
-
-    QString groupText(const regina::MarkedAbelianGroup* g) {
-        if (! g)
-            return QObject::tr("?");
-        return groupText(g->unmarked());
+    QString groupText(const regina::AbelianGroup& g, bool unicode) {
+        return QString::fromStdString(unicode ? g.utf8() : g.str());
     }
 
     // The Gram matrix of a form on the free part (cof == 0) or on the
@@ -373,7 +366,7 @@ namespace {
             arg(den.divExact(g).str().c_str());
     }
 
-    QString linkingText(const CD& cd) {
+    QString linkingText(const CD& cd, bool unicode) {
         const regina::BilinearForm* f = cd.bilinearForm(CD::FormLocator(
             CD::torsionlinkingForm, homLoc(1, CD::DUAL_coord),
             homLoc(2, CD::DUAL_coord)));
@@ -383,20 +376,16 @@ namespace {
         size_t tj = f->rdomain().countInvariantFactors();
         if (ti == 0 && tj == 0)
             return QObject::tr("No torsion");
+        auto torsion = [](const regina::MarkedAbelianGroup& g, size_t n) {
+            std::vector<regina::Integer> v;
+            for (size_t i = 0; i < n; ++i)
+                v.push_back(g.invariantFactor(i));
+            return regina::AbelianGroup(0, v.begin(), v.end());
+        };
         QString groups = QObject::tr("tor H<sub>1</sub> = %1, "
             "tor H<sub>2</sub> = %2").
-            arg(groupText(regina::AbelianGroup(0,
-                std::vector<regina::Integer>(
-                    [&]{ std::vector<regina::Integer> v;
-                         for (size_t i = 0; i < ti; ++i)
-                             v.push_back(f->ldomain().invariantFactor(i));
-                         return v; }())))).
-            arg(groupText(regina::AbelianGroup(0,
-                std::vector<regina::Integer>(
-                    [&]{ std::vector<regina::Integer> v;
-                         for (size_t i = 0; i < tj; ++i)
-                             v.push_back(f->rdomain().invariantFactor(i));
-                         return v; }()))));
+            arg(groupText(torsion(f->ldomain(), ti), unicode)).
+            arg(groupText(torsion(f->rdomain(), tj), unicode));
         if (ti == 0 || tj == 0 || ti > 4 || tj > 4)
             return groups;
         // The pairing on the SNF generators, as values in Q/Z.
@@ -416,7 +405,8 @@ namespace {
         return groups + QObject::tr("; pairing [%1]").arg(rows);
     }
 
-    QString bdryLinkingText(const regina::Triangulation<4>& tri) {
+    QString bdryLinkingText(const regina::Triangulation<4>& tri,
+            bool unicode) {
         if (! tri.hasBoundaryFacets() && ! tri.isIdeal())
             return QObject::tr("No boundary");
         QStringList parts;
@@ -426,7 +416,7 @@ namespace {
                 QObject::tr("Ideal %1").arg(++ideal) :
                 QObject::tr("Real %1").arg(++real));
             regina::Triangulation<3> bt = b->build();
-            QString h1 = groupText(bt.homology<1>());
+            QString h1 = groupText(bt.homology<1>(), unicode);
             if (! bt.isOrientable()) {
                 parts << QObject::tr("%1 (H<sub>1</sub> = %2): "
                     "non-orientable").arg(name).arg(h1);
@@ -597,6 +587,104 @@ namespace {
     }
 }
 
+namespace {
+    // The rows that the background job fills in, in the order it does them.
+    enum Row4 {
+        rowCells, rowDualCells, rowSpin, rowBdryMap1, rowBdryMap2,
+        rowIntForm, rowLinking, rowBdryLinking, rowCupLength, rowRing,
+        rowComments, rowCount4
+    };
+
+    // Runs in a background thread, on its own copy of the triangulation.
+    void runJob4(std::shared_ptr<CellularJob> job,
+            regina::Triangulation<4> tri, bool unicode) {
+        auto cancelled = [&]() { return job->cancel.load(); };
+        std::vector<bool> posted(rowCount4, false);
+        auto post = [&](int row, const QString& text) {
+            posted[row] = true;
+            job->post(row, text);
+        };
+        try {
+            std::unique_ptr<CD> data = std::make_unique<CD>(tri);
+            const CD& cd = *data;
+            bool orientable = tri.isOrientable();
+
+            auto counts = [&](CD::homology_coordinate_system hcs) {
+                QStringList ans;
+                for (unsigned long i = 0; i <= 4; ++i)
+                    ans << QString::number(cd.cellCount(
+                        CD::ChainComplexLocator(i, hcs)));
+                return ans.join(", ");
+            };
+            post(rowCells, counts(CD::STD_coord));
+            post(rowDualCells, counts(CD::DUAL_coord));
+            if (cancelled()) { job->finish(); return; }
+
+            bool spin = orientable && cd.isSpin();
+            post(rowSpin, ! orientable ?
+                QObject::tr("No (non-orientable)") :
+                (spin ? QObject::tr("Yes") : QObject::tr("No")));
+
+            for (unsigned long k : { 1, 2 }) {
+                if (cancelled()) { job->finish(); return; }
+                if (tri.isClosed()) {
+                    post(k == 1 ? rowBdryMap1 : rowBdryMap2,
+                        QObject::tr("No boundary"));
+                    continue;
+                }
+                const regina::HomMarkedAbelianGroup* f = cd.homGroup(
+                    CD::HomLocator(homLoc(k, CD::MIX_BDRY_coord),
+                        homLoc(k, CD::MIX_coord)));
+                post(k == 1 ? rowBdryMap1 : rowBdryMap2, f ?
+                    QString::fromStdString(f->summary()).toHtmlEscaped() :
+                    QObject::tr("Could not be computed."));
+            }
+
+            if (cancelled()) { job->finish(); return; }
+            FormFacts facts;
+            post(rowIntForm, formText(cd, orientable, facts));
+
+            if (cancelled()) { job->finish(); return; }
+            post(rowLinking, orientable ? linkingText(cd, unicode) :
+                QObject::tr("Non-orientable"));
+
+            if (cancelled()) { job->finish(); return; }
+            post(rowBdryLinking, bdryLinkingText(tri, unicode));
+
+            if (cancelled()) { job->finish(); return; }
+            auto clText = [](std::optional<size_t> v) {
+                return v ? QString::number(*v) : QObject::tr("unknown");
+            };
+            std::optional<size_t> abs = cd.cupLength(false);
+            if (tri.isClosed())
+                post(rowCupLength, clText(abs));
+            else
+                post(rowCupLength, QObject::tr("%1 (rel boundary: %2)").
+                    arg(clText(abs)).arg(clText(cd.cupLength(true))));
+
+            if (cancelled()) { job->finish(); return; }
+            const regina::CohomologyRingPresentation* ring =
+                cd.cohomologyRing();
+            if (ring) {
+                {
+                    std::scoped_lock lock(job->mutex);
+                    job->ringTeX = QString::fromStdString(ring->tex());
+                }
+                post(rowRing, QString::fromStdString(ring->html()));
+            } else
+                post(rowRing, QObject::tr("Could not be computed."));
+
+            if (cancelled()) { job->finish(); return; }
+            post(rowComments, commentsText(tri, spin, facts));
+        } catch (const std::exception&) {
+            for (int r = 0; r < rowCount4; ++r)
+                if (! posted[r])
+                    post(r, QObject::tr("Could not be computed."));
+        }
+        job->finish();
+    }
+}
+
 Tri4CellularInfoUI::Tri4CellularInfoUI(
         regina::PacketOf<regina::Triangulation<4>>* packet,
         PacketTabbedViewerTab* useParentUI) : PacketViewerTab(useParentUI),
@@ -669,11 +757,14 @@ Tri4CellularInfoUI::Tri4CellularInfoUI(
         "<i>Combinatorial spin structures on triangulated "
         "manifolds</i>."));
 
-    btnCompute = new QPushButton(tr("Compute"));
-    btnCompute->setToolTip(tr("Compute the remaining invariants"));
-    Deferred = addRow(tr("Further invariants: "), tr("The invariants "
-        "below can be slow to compute for large triangulations, so for "
-        "these they wait until you press Compute."), btnCompute);
+    btnCancel = new QPushButton(tr("Cancel"));
+    btnCancel->setToolTip(tr("Stop computing the remaining invariants"));
+    Progress = addRow(tr("Progress: "), tr("Most of the invariants on this "
+        "page are computed in the background, one at a time, and each is "
+        "filled in as soon as it is ready.  You can keep using Regina "
+        "meanwhile.  Cancel stops before the next invariant; one that is "
+        "already being computed finishes in the background but is not "
+        "shown."), btnCancel);
 
     BdryMap1 = addRow(tr("Boundary map on H<sub>1</sub>: "), tr("The map "
         "H<sub>1</sub>(&part;M) &rarr; H<sub>1</sub>(M) induced by "
@@ -724,13 +815,18 @@ Tri4CellularInfoUI::Tri4CellularInfoUI(
         "form, and Freedman's classification when the fundamental group "
         "simplifies to the trivial group."));
 
-    connect(btnCompute, &QPushButton::clicked,
-        this, &Tri4CellularInfoUI::computeSlow);
+    poll = new QTimer(this);
+    poll->setInterval(100);
+    connect(poll, &QTimer::timeout, this, &Tri4CellularInfoUI::collect);
+    connect(btnCancel, &QPushButton::clicked,
+        this, &Tri4CellularInfoUI::cancelOrRestart);
     connect(btnRingTeX, &QPushButton::clicked,
         this, &Tri4CellularInfoUI::copyRingTeX);
 }
 
-Tri4CellularInfoUI::~Tri4CellularInfoUI() = default;
+Tri4CellularInfoUI::~Tri4CellularInfoUI() {
+    stopJob();
+}
 
 regina::Packet* Tri4CellularInfoUI::getPacket() {
     return tri;
@@ -740,17 +836,109 @@ QWidget* Tri4CellularInfoUI::getInterface() {
     return ui;
 }
 
-void Tri4CellularInfoUI::setSlowRows(const QString& msg) {
-    for (QLabel* l : { BdryMap1, BdryMap2, IntForm, Linking, BdryLinking,
-            CupLength, CohomologyRing, Comments })
-        l->setText(msg);
+QLabel* Tri4CellularInfoUI::rowLabel(int row) {
+    switch (row) {
+        case rowCells: return Cells;
+        case rowDualCells: return DualCells;
+        case rowSpin: return Spin;
+        case rowBdryMap1: return BdryMap1;
+        case rowBdryMap2: return BdryMap2;
+        case rowIntForm: return IntForm;
+        case rowLinking: return Linking;
+        case rowBdryLinking: return BdryLinking;
+        case rowCupLength: return CupLength;
+        case rowRing: return CohomologyRing;
+        case rowComments: return Comments;
+        default: return nullptr;
+    }
+}
+
+void Tri4CellularInfoUI::stopJob() {
+    if (job) {
+        job->cancel = true;
+        job.reset();
+    }
+    poll->stop();
+}
+
+void Tri4CellularInfoUI::startJob() {
+    stopJob();
+    ringTeX.clear();
+    btnRingTeX->setEnabled(false);
+    for (int r = 0; r < rowCount4; ++r)
+        rowLabel(r)->setText(tr("<i>Computing&hellip;</i>"));
+
+    job = std::make_shared<CellularJob>();
+    job->total = rowCount4;
+    Progress->setText(tr("Computing in the background: 0 of %1 done").
+        arg(rowCount4));
+    btnCancel->setText(tr("Cancel"));
+    btnCancel->setToolTip(tr("Stop computing the remaining invariants"));
+    btnCancel->setEnabled(true);
+
+    // The worker gets its own copy of the triangulation, so later edits
+    // to the packet cannot affect it.
+    std::thread(runJob4, job, regina::Triangulation<4>(*tri),
+        ReginaPrefSet::global().displayUnicode).detach();
+    poll->start();
+}
+
+void Tri4CellularInfoUI::collect() {
+    if (! job) {
+        poll->stop();
+        return;
+    }
+    for (const auto& [r, text] : job->take())
+        if (QLabel* l = rowLabel(r))
+            l->setText(text);
+
+    int done, total;
+    bool finished;
+    {
+        std::scoped_lock lock(job->mutex);
+        done = job->done;
+        total = job->total;
+        finished = job->finished;
+        if (! job->ringTeX.isEmpty() && ringTeX.isEmpty()) {
+            ringTeX = job->ringTeX;
+            btnRingTeX->setEnabled(true);
+        }
+    }
+
+    if (finished) {
+        poll->stop();
+        job.reset();
+        Progress->setText(tr("Done"));
+        btnCancel->setEnabled(false);
+    } else
+        Progress->setText(tr("Computing in the background: %1 of %2 done").
+            arg(done).arg(total));
+}
+
+void Tri4CellularInfoUI::cancelOrRestart() {
+    if (job) {
+        // Show whatever is ready, then abandon the rest.
+        collect();
+        if (! job)
+            return;
+        stopJob();
+        for (int r = 0; r < rowCount4; ++r)
+            if (rowLabel(r)->text() == tr("<i>Computing&hellip;</i>"))
+                rowLabel(r)->setText(tr("<i>Cancelled</i>"));
+        Progress->setText(tr("Cancelled"));
+        btnCancel->setText(tr("Restart"));
+        btnCancel->setToolTip(tr("Compute the remaining invariants again"));
+    } else {
+        startJob();
+    }
 }
 
 void Tri4CellularInfoUI::refresh() {
-    data.reset();
+    stopJob();
     ringTeX.clear();
     btnRingTeX->setEnabled(false);
-    btnCompute->setEnabled(false);
+    btnCancel->setEnabled(false);
+    btnCancel->setText(tr("Cancel"));
 
     QString problem;
     if (tri->isEmpty())
@@ -760,128 +948,54 @@ void Tri4CellularInfoUI::refresh() {
     else if (! tri->isConnected())
         problem = tr("Triangulation is disconnected.");
     if (! problem.isEmpty()) {
-        for (QLabel* l : { Cells, DualCells, EulerChar, Homology,
-                BdryHomology, Spin, Deferred })
+        for (QLabel* l : { EulerChar, Homology, BdryHomology, Progress })
             l->setText(problem);
-        setSlowRows(problem);
+        for (int r = 0; r < rowCount4; ++r)
+            rowLabel(r)->setText(problem);
         return;
     }
 
-    try {
-        data = std::make_unique<regina::CellularData>(*tri);
-    } catch (const regina::ReginaException&) {
-        data.reset();
-    }
-    if (! data) {
-        QString msg(tr("Could not be computed."));
-        for (QLabel* l : { Cells, DualCells, EulerChar, Homology,
-                BdryHomology, Spin, Deferred })
-            l->setText(msg);
-        setSlowRows(msg);
-        return;
-    }
-
-    auto counts = [&](CD::homology_coordinate_system hcs) {
-        QStringList ans;
-        for (unsigned long i = 0; i <= 4; ++i)
-            ans << QString::number(data->cellCount(
-                CD::ChainComplexLocator(i, hcs)));
-        return ans.join(", ");
-    };
-    Cells->setText(counts(CD::STD_coord));
-    DualCells->setText(counts(CD::DUAL_coord));
-    EulerChar->setText(QString::number(data->eulerChar()));
+    // Rows that Regina's own triangulation code answers quickly.
+    bool unicode = ReginaPrefSet::global().displayUnicode;
+    EulerChar->setText(QString::number(tri->eulerCharManifold()));
 
     QStringList h;
-    for (unsigned long i = 0; i <= 4; ++i)
-        h << QString("H<sub>%1</sub> = %2").arg(i).arg(
-            groupText(data->markedGroup(homLoc(i, CD::DUAL_coord))));
+    // H_0 and H_4 follow from connectedness, orientability and boundary.
+    h << QString("H<sub>0</sub> = %1").arg(
+        groupText(regina::AbelianGroup(1), unicode));
+    h << QString("H<sub>1</sub> = %1").arg(
+        groupText(tri->homology<1>(), unicode));
+    h << QString("H<sub>2</sub> = %1").arg(
+        groupText(tri->homology<2>(), unicode));
+    h << QString("H<sub>3</sub> = %1").arg(
+        groupText(tri->homology<3>(), unicode));
+    h << QString("H<sub>4</sub> = %1").arg(groupText(
+        regina::AbelianGroup(tri->isClosed() && tri->isOrientable() ? 1 : 0),
+        unicode));
     Homology->setText(h.join(", &nbsp;"));
 
-    if (tri->isClosed()) {
+    if (tri->countBoundaryComponents() == 0) {
         BdryHomology->setText(tr("No boundary"));
     } else {
-        QStringList b;
-        for (unsigned long i = 0; i <= 3; ++i)
-            b << QString("H<sub>%1</sub> = %2").arg(i).arg(
-                groupText(data->markedGroup(homLoc(i, CD::MIX_BDRY_coord))));
-        BdryHomology->setText(b.join(", &nbsp;"));
-    }
-
-    if (! tri->isOrientable())
-        Spin->setText(tr("No (non-orientable)"));
-    else
-        Spin->setText(data->isSpin() ? tr("Yes") : tr("No"));
-
-    if (tri->size() <= autoSlowSize) {
-        Deferred->setText(tr("<i>Computed automatically for "
-            "triangulations of up to %1 pentachora.</i>").
-            arg(autoSlowSize));
-        computeSlow();
-    } else {
-        Deferred->setText(tr("<i>Not computed: this can be slow for "
-            "triangulations of more than %1 pentachora.</i>").
-            arg(autoSlowSize));
-        setSlowRows(tr("<i>Not computed</i>"));
-        btnCompute->setEnabled(true);
-    }
-}
-
-void Tri4CellularInfoUI::computeSlow() {
-    btnCompute->setEnabled(false);
-    if (! data)
-        return;
-    const CD& cd = *data;
-    bool orientable = tri->isOrientable();
-
-    try {
-        // Boundary maps.
-        if (tri->isClosed()) {
-            BdryMap1->setText(tr("No boundary"));
-            BdryMap2->setText(tr("No boundary"));
-        } else {
-            for (unsigned long k : { 1, 2 }) {
-                const regina::HomMarkedAbelianGroup* f = cd.homGroup(
-                    CD::HomLocator(homLoc(k, CD::MIX_BDRY_coord),
-                        homLoc(k, CD::MIX_coord)));
-                (k == 1 ? BdryMap1 : BdryMap2)->setText(f ?
-                    QString::fromStdString(f->summary()).toHtmlEscaped() :
-                    tr("Could not be computed."));
-            }
+        // The boundary is the disjoint union of its components.
+        regina::AbelianGroup b[4];
+        for (auto c : tri->boundaryComponents()) {
+            regina::Triangulation<3> bt = c->build();
+            b[0].addRank();
+            b[1].addGroup(bt.homology<1>());
+            b[2].addGroup(bt.homology<2>());
+            if (bt.isOrientable())
+                b[3].addRank();
         }
-
-        FormFacts facts;
-        IntForm->setText(formText(cd, orientable, facts));
-
-        Linking->setText(orientable ? linkingText(cd) :
-            tr("Non-orientable"));
-
-        BdryLinking->setText(bdryLinkingText(*tri));
-
-        std::optional<size_t> abs = cd.cupLength(false);
-        std::optional<size_t> rel = cd.cupLength(true);
-        auto clText = [](std::optional<size_t> v) {
-            return v ? QString::number(*v) : QObject::tr("unknown");
-        };
-        if (tri->isClosed())
-            CupLength->setText(clText(abs));
-        else
-            CupLength->setText(tr("%1 (rel boundary: %2)").
-                arg(clText(abs)).arg(clText(rel)));
-
-        const regina::CohomologyRingPresentation* ring = cd.cohomologyRing();
-        if (ring) {
-            CohomologyRing->setText(QString::fromStdString(ring->html()));
-            ringTeX = QString::fromStdString(ring->tex());
-            btnRingTeX->setEnabled(true);
-        } else
-            CohomologyRing->setText(tr("Could not be computed."));
-
-        Comments->setText(commentsText(*tri, orientable && cd.isSpin(),
-            facts));
-    } catch (const regina::ReginaException&) {
-        setSlowRows(tr("Could not be computed."));
+        QStringList bs;
+        for (int i = 0; i < 4; ++i)
+            bs << QString("H<sub>%1</sub> = %2").arg(i).arg(
+                groupText(b[i], unicode));
+        BdryHomology->setText(bs.join(", &nbsp;"));
     }
+
+    // Everything else is computed in the background.
+    startJob();
 }
 
 void Tri4CellularInfoUI::copyRingTeX() {

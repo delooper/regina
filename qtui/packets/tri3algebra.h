@@ -38,11 +38,15 @@
 #include "triangulation/forward.h"
 #include "../packettabui.h"
 
+#include <memory>
+
+struct CellularJob;
 class GroupWidget;
 class QLabel;
 class QLineEdit;
 class QTreeWidget;
 class QPushButton;
+class QTimer;
 
 namespace regina {
     class Packet;
@@ -115,16 +119,6 @@ class Tri3HomologyFundUI : public QObject, public PacketViewerTab {
          * Update the static labels according to current unicode preferences.
          */
         void refreshLabels();
-
-        /**
-         * Compute and display the integral cohomology ring.
-         */
-        void computeRing();
-
-        /**
-         * Copy the TeX form of the cohomology ring to the clipboard.
-         */
-        void copyRingTeX();
 };
 
 /**
@@ -198,9 +192,12 @@ class Tri3CellularInfoUI: public QObject, public PacketViewerTab {
         QLabel* EmbeddingComments; // comments on what the manifold may
                                    // or may not embed in.
         QLabel* CohomologyRing; // presentation of H^*(M; Z) as a ring
-        QPushButton* btnRing;   // compute the ring on demand
+        QPushButton* btnRing;   // cancel or restart the background job
         QPushButton* btnRingTeX; // copy the ring presentation as TeX
         QString ringTeX;        // TeX of the presentation, once computed
+        std::shared_ptr<CellularJob> job; // computes the ring in the
+                                          // background
+        QTimer* poll;           // collects the job's results
 
     public:
         /**
@@ -208,6 +205,7 @@ class Tri3CellularInfoUI: public QObject, public PacketViewerTab {
          */
         Tri3CellularInfoUI(regina::PacketOf<regina::Triangulation<3>>* packet,
                 PacketTabbedViewerTab* useParentUI);
+        ~Tri3CellularInfoUI() override;
 
         /**
          * PacketViewerTab overrides.
@@ -228,9 +226,25 @@ class Tri3CellularInfoUI: public QObject, public PacketViewerTab {
         void refreshLabels();
 
         /**
-         * Compute and display the integral cohomology ring.
+         * Start computing the cohomology ring in the background,
+         * abandoning any computation already running.
          */
-        void computeRing();
+        void startJob();
+
+        /**
+         * Abandon the running computation, if any.
+         */
+        void stopJob();
+
+        /**
+         * Show the cohomology ring once the background job has it.
+         */
+        void collect();
+
+        /**
+         * Cancel the running computation, or restart a cancelled one.
+         */
+        void cancelOrRestart();
 
         /**
          * Copy the TeX form of the cohomology ring to the clipboard.
