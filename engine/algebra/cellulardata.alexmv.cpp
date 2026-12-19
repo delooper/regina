@@ -52,6 +52,9 @@
 
 #include <algorithm>
 #include <memory>
+// FLINT 3.2 and later declare fmpz_set_mpz() and fmpz_get_mpz() only if
+// <gmp.h> has already been included, so it must come first.
+#include <gmp.h>
 #include <flint/fmpz.h>
 #include <flint/fmpz_mpoly.h>
 
