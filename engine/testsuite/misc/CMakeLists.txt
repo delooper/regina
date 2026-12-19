@@ -1,6 +1,7 @@
 # Files to compile
 SET ( FILES
   callbacks.cpp
+  diagrams.cpp
   listeners.cpp
   spans.cpp
   )

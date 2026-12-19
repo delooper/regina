@@ -29,6 +29,7 @@ SET ( FILES
   rewrite.cpp
   simplify.cpp
   spatiallink.cpp
+  svg.cpp
   tangle.cpp
   theta.cpp
   )

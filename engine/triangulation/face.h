@@ -48,6 +48,7 @@
 #include "utilities/typeutils.h"
 #include <algorithm>
 #include <deque>
+#include <optional>
 #include <ranges>
 #include <vector>
 
@@ -1489,6 +1490,43 @@ class Face :
          */
         Isomorphism<dim> buildLinkInclusion() const
             requires (standardDim(dim) && dim - subdim >= 3);
+
+        /**
+         * Returns a picture of the link of this face in SVG format, when
+         * that link is a 2-sphere or a disc.
+         *
+         * This is available whenever the link is 2-dimensional, which
+         * (amongst Regina's standard dimensions) means vertex links in
+         * 3-manifold triangulations and edge links in 4-manifold
+         * triangulations.
+         *
+         * The picture is drawn from buildLink() using the same method as
+         * Triangulation<2>::svg().  However, the labels refer to the faces
+         * of the surrounding triangulation that each piece of the link
+         * passes through:
+         *
+         * - each vertex of the link is labelled by the
+         *   (<i>subdim</i>+1)-face that it lies on;
+         * - each edge of the link is labelled by the
+         *   (<i>subdim</i>+2)-face that it lies in;
+         * - each triangle of the link is labelled by the top-dimensional
+         *   simplex that it lies in.
+         *
+         * Faces are written with a prefix that gives their dimension:
+         * `v` for vertices, `e` for edges, `f` for triangles, `t` for
+         * tetrahedra and `p` for pentachora.  So, for example, a vertex link
+         * in a 3-manifold triangulation has vertices labelled `e3`, edges
+         * labelled `f7` and triangles labelled `t2`.  Since a face of the
+         * surrounding triangulation can meet this face more than once, the
+         * same label can appear several times in the picture.
+         *
+         * \param size the width and height of the picture in pixels, before
+         * any enlargement required for legible labels.
+         * \return the SVG document, or no value if the link is not a
+         * 2-sphere or a disc (for example, the link of an ideal vertex).
+         */
+        std::optional<std::string> linkSVG(double size = 600) const
+            requires (standardDim(dim) && dim - subdim == 3);
 
         /**
          * Returns the link of this face as a normal surface or hypersurface.

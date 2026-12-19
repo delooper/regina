@@ -1,5 +1,6 @@
 # Files to compile
 SET ( FILES
+  drawing.cpp
   triangulation2.cpp
   )
 

@@ -255,6 +255,8 @@ void addTriangulation2(pybind11::module_& m, pybind11::module_& internal) {
         .def("isMinimal", &Triangulation<2>::isMinimal, rdoc::isMinimal)
         .def("isSphere", &Triangulation<2>::isSphere, rdoc::isSphere)
         .def("isBall", &Triangulation<2>::isBall, rdoc::isBall)
+        .def("svg", &Triangulation<2>::svg, pybind11::arg("size") = 600,
+            pybind11::arg("labels") = true, rdoc::svg)
         .def("reorderBFS", &Triangulation<2>::reorderBFS,
             "reverse"_a = false, rbase::reorderBFS)
         .def("randomiseLabelling", &Triangulation<2>::randomiseLabelling,

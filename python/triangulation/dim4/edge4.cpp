@@ -29,6 +29,7 @@
  **************************************************************************/
 
 #include <pybind11/pybind11.h>
+#include <pybind11/stl.h>
 #include "triangulation/dim2.h"
 #include "triangulation/dim4.h"
 #include "../../helpers.h"
@@ -113,6 +114,8 @@ void addEdge4(pybind11::module_& m, pybind11::module_& internal) {
         }, rdoc::buildLink)
         .def("buildLinkInclusion", &Edge<4>::buildLinkInclusion,
             rdoc::buildLinkInclusion)
+        .def("linkSVG", &Edge<4>::linkSVG, pybind11::arg("size") = 600,
+            rdoc::linkSVG)
         .def("linkingSurface",
             static_cast<regina::python::generalLinkingSurface<4, 1>>(
                 &Edge<4>::linkingSurface),

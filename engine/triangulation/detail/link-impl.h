@@ -49,6 +49,11 @@
 #endif
 
 #include "triangulation/triangulation.h"
+#include "maths/binom.h"
+#include "triangulation/dim2.h"
+#include <array>
+#include <optional>
+#include <string>
 
 ENSURE_ESSENTIAL_REGINA_HEADERS
 
@@ -165,6 +170,73 @@ Isomorphism<dim> Face<dim, subdim>::buildLinkInclusion() const
     }
 
     return inclusion;
+}
+
+template <int dim, int subdim>
+requires (supportedDim(dim) && subdim >= 0 && subdim < dim)
+std::optional<std::string> Face<dim, subdim>::linkSVG(double size) const
+        requires (standardDim(dim) && dim - subdim == 3) {
+    const Triangulation<2>& link = buildLink();
+    Isomorphism<dim> inc = buildLinkInclusion();
+    const Triangulation<dim>& tri = this->triangulation();
+
+    static constexpr const char* prefix[] = { "v", "e", "f", "t", "p" };
+
+    // The index of the k-face of simplex s whose vertices are the images
+    // under p of the given positions.
+    auto faceIndex = [&]<int k>(const Simplex<dim>* s, const Perm<dim + 1>& p,
+            const std::array<int, k + 1>& pos) -> size_t {
+        unsigned mask = 0;
+        for (int x : pos)
+            mask |= (1u << p[x]);
+        for (int f = 0; f < binomSmall(dim + 1, k + 1); ++f) {
+            Perm<dim + 1> ord = FaceNumbering<dim, k>::ordering(f);
+            unsigned m = 0;
+            for (int j = 0; j <= k; ++j)
+                m |= (1u << ord[j]);
+            if (m == mask)
+                return s->template face<k>(f)->index();
+        }
+        return 0; // should never happen
+    };
+
+    // Positions dim-subdim..dim of the inclusion perm are this face's
+    // vertices; positions 0,1,2 are parallel to the link triangle's
+    // vertices.
+    auto vertexLabel = [&](size_t v) {
+        const auto& emb = link.vertex(v)->front();
+        size_t i = emb.triangle()->index();
+        int j = emb.vertex();
+        std::array<int, subdim + 2> pos;
+        for (int x = 0; x <= subdim; ++x)
+            pos[x] = 3 + x;
+        pos[subdim + 1] = j;
+        return std::string(prefix[subdim + 1]) + std::to_string(
+            faceIndex.template operator()<subdim + 1>(
+                tri.simplex(inc.simpImage(i)), inc.facetPerm(i), pos));
+    };
+    auto edgeLabel = [&](size_t e) {
+        const auto& emb = link.edge(e)->front();
+        size_t i = emb.triangle()->index();
+        Perm<3> m = emb.vertices();
+        std::array<int, subdim + 3> pos;
+        for (int x = 0; x <= subdim; ++x)
+            pos[x] = 3 + x;
+        pos[subdim + 1] = m[0];
+        pos[subdim + 2] = m[1];
+        return std::string(prefix[subdim + 2]) + std::to_string(
+            faceIndex.template operator()<subdim + 2>(
+                tri.simplex(inc.simpImage(i)), inc.facetPerm(i), pos));
+    };
+    auto triangleLabel = [&](size_t t) {
+        return std::string(prefix[dim]) + std::to_string(inc.simpImage(t));
+    };
+    detail::Tri2Labels labels { vertexLabel, edgeLabel, triangleLabel };
+
+    static constexpr const char* name[] = { "vertex", "edge", "triangle" };
+    return detail::drawTriangulation2(link, size, &labels,
+        std::string("link of ") + name[subdim] + " " +
+        std::to_string(this->index()));
 }
 
 } // namespace regina
