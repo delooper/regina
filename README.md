@@ -28,4 +28,9 @@ At present this fork has some additions, including:
    quasi-algorithm for triangulated 4-manifolds, which I hope will be implemented soon.  
  - Bring back oriented normal surfaces -- Ben has temporarily suppressed them from Regina 8.0.
    We need them for the fibring algorithm.
+ - "Bulk Pachner Moves".  The idea is that D^5 has a unique smooth structure that restricts to
+   the standard smooth structure on the boundary.  So rather that limiting ourselves to Pachner
+   moves we can replace any subcomplex of a 4-manifold that is PL-isomorphic to D^4 with any
+   other such complex.  So we have a little census of "small" triangulations of D^4 and a routine
+   that searches for such valid subcomplex moves. 
    
