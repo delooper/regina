@@ -14,7 +14,9 @@ At present this fork has some additions, including:
  - More flexible tools for dealing with the fundamental group of manifolds. Specifically
    flexibility in which underlying CW-complex you use to generate the presentation.
  - Homology (of covers).  Homology and cohomology using more underlying CW-structures on
-   the underlying triangulated manifold. 
+   the underlying triangulated manifold.  Computes homology of various (mostly finite)
+   covering spaces directly.  You can also request triangulations of specific
+   finite-sheeted covers.
  - Alexander modules, including multi-variable alexander modules.  So Groebner basis
    over multi-variable Laurent polynomial rings with integer coefficients.
  - Some graphical additions to the GUI like vertex links of 3-manifold, edge links of
