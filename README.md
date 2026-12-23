@@ -1,11 +1,29 @@
 Main source repository for Regina
 ---------------------------------
 
-This repository contains the sources for building Regina.
+This repository contains the sources for building a version of Regina.
 
-This is not the official Regina source, it is a modified version 
-that develops tools useful for the author's tasks.  
+This is not the official Regina source, it is a fork.  
 
-At present you will find more flexible tools for dealing with the fundamental
-group of manifolds, homology (of covers), alexander modules, and some
-graphical additions to the GUI. 
+The intent is this will be kept compatible with the current release of Regina, i.e.
+all the main code should follow the same calling conventions, and if the code is in
+the master branch of Regina, it should function identically. 
+
+At present this fork has some additions, including:
+
+ - More flexible tools for dealing with the fundamental group of manifolds.
+ - Homology (of covers).
+ - Alexander modules, including multi-variable alexander modules.  So Groebner basis
+   over multi-variable Laurent polynomial rings with integer coefficients.
+ - Some graphical additions to the GUI like vertex links of 3-manifold, edge links of
+   4-manifolds.  Diagrams for knots from their Gauss codes and "relaxed" diagrams using
+   the Jun O'Hara 2.5-exponent knot energy.
+ - Seifert surfaces of knots.  At present these are not guaranteed to be minimal genus, but
+   if you find one that is not minimal genus I would like to know, as they should be minimal
+   "most of the time".
+ - An algorithm to determine if a 3-manifold fibres over S^1, and to construct the fiber bundle
+   if it exists.  In a sense this is a `model algorithm' in an attempt to find a useful
+   quasi-algorithm for triangulated 4-manifolds, which I hope will be implemented soon.  
+ - Bring back oriented normal surfaces -- Ben has temporarily suppressed them from Regina 8.0.
+   We need them for the fibring algorithm.
+   
